@@ -2,6 +2,11 @@
 
 Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `mcp.edgegap.com`. Dates are npm publish dates. Versions merged but never published (0.5.8, 0.6.0, 0.8.0) shipped as part of the next release. Older entries are summarised from the commit history.
 
+## 0.20.12
+
+- Skills pack 0.50.1 (llm-agent-skills ed41ad7, edgegap/llm-agent-skills#89): `edgegap-grok` 0.1.1 records the verified matchmaker run for Crown Keeper (end-to-end test PASS, two browser tabs with Find match on one deployment) and how to add a profile to a shared matchmaker.
+- No tool or instruction changes.
+
 ## 0.20.11
 
 - Skills pack 0.50.0 (llm-agent-skills fd6b7b9, edgegap/llm-agent-skills#88): new skill `edgegap-grok` for browser games written by Grok on grok.com (one HTML file that plays in Grok's Preview pane) made online multiplayer, one server per match, verified on Edgegap with [netcode-sample-grok-crown-keeper](https://github.com/edgegap/netcode-sample-grok-crown-keeper). Routing updated in `edgegap`, `edgegap-chat-canvas`, `edgegap-vibe-coded` and `edgegap-samples`.
