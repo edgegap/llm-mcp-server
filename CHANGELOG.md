@@ -2,6 +2,11 @@
 
 Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `mcp.edgegap.com`. Dates are npm publish dates. Versions merged but never published (0.5.8, 0.6.0, 0.8.0) shipped as part of the next release. Older entries are summarised from the commit history.
 
+## 0.20.11
+
+- Skills pack 0.50.0 (llm-agent-skills fd6b7b9, edgegap/llm-agent-skills#88): new skill `edgegap-grok` for browser games written by Grok on grok.com (one HTML file that plays in Grok's Preview pane) made online multiplayer, one server per match, verified on Edgegap with [netcode-sample-grok-crown-keeper](https://github.com/edgegap/netcode-sample-grok-crown-keeper). Routing updated in `edgegap`, `edgegap-chat-canvas`, `edgegap-vibe-coded` and `edgegap-samples`.
+- Server instructions route "Grok game" to `edgegap-grok` (test/skills.mjs checks it).
+
 ## 0.20.10
 
 - Skills pack 0.49.0 (llm-agent-skills 2fd489c, edgegap/llm-agent-skills#87): fixes from the 2026-11-27 end-to-end review of every public Edgegap sample (#78-#86): FishNet SDK 3.5.6 + plugin 3.2.2, NGO and PurrNet pinned versions, Nakama Godot direct-test join, `@edgegap/sdk` 1.2.0 in the browser templates, PlayFab MPS sample on main, new Fusion references for Tanknarok (Fusion 1) and Asteroids Simple (Fusion 2).
