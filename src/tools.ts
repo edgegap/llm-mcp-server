@@ -128,6 +128,7 @@ export const SKILL_ROUTES: Array<[string, string]> = [
   ['WebAssembly game, Rapier physics, wss errors', 'edgegap-browser-wasm'],
   ['vibe-coded solo web game going online', 'edgegap-vibe-coded'],
   ['Claude/ChatGPT/Gemini chat game', 'edgegap-chat-canvas'],
+  ['Grok game', 'edgegap-grok'],
   ['fal.ai game', 'edgegap-fal'],
   ['Manus game, Manus Cloud Computer', 'edgegap-manus'],
   ['matchmaking, parties, regions, backfill', 'edgegap-matchmaking'],

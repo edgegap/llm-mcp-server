@@ -141,6 +141,7 @@ check('instructions link the core, Unity, NGO, FishNet, PurrNet, Fusion, Simple 
 // Manus Game Dev asks for a Cloud Computer before it builds a multiplayer game; agents
 // should load edgegap-manus (path A: self-hosted server on Edgegap) when they see that.
 check('instructions route chat canvas games to edgegap-chat-canvas', /Claude\/ChatGPT\/Gemini chat game: edgegap-chat-canvas\b/.test(instructions));
+check('instructions route Grok games to edgegap-grok', /Grok game: edgegap-grok\b/.test(instructions));
 const split = await c.readResource({ uri: 'edgegap-skill://edgegap-chat-canvas/assets/split-artifact.mjs' }).catch(() => undefined);
 check('edgegap-chat-canvas ships the split script', /RULES:BEGIN/.test(split?.contents?.[0]?.text ?? ''));
 check('instructions route the Manus Cloud Computer request to edgegap-manus', /Cloud Computer: edgegap-manus\b/.test(instructions));
