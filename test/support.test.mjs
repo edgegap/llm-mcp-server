@@ -114,7 +114,7 @@ test('headers: the service key, the organization and user of the verified token,
 test('askSupport sends A2A message/send with one text part and returns the answer and its sources', async () => {
   const a = await agent(ANSWER);
   try {
-    const res = await askSupport(a.settings, { org: '42', user: 'u1' }, 'Why does my deployment stay in Seeking?');
+    const res = await askSupport(a.settings, { org: 'org-under-test', user: 'u1' }, 'Why does my deployment stay in Seeking?');
     assert.deepEqual(res, {
       ok: true,
       kind: 'answer',
@@ -125,7 +125,7 @@ test('askSupport sends A2A message/send with one text part and returns the answe
     const [call] = a.calls;
     assert.equal(`${call.method} ${call.url}`, 'POST /a2a');
     assert.equal(call.headers.authorization, `Bearer ${KEY}`);
-    assert.equal(call.headers['x-edgegap-org'], '42');
+    assert.equal(call.headers['x-edgegap-org'], 'org-under-test');
     assert.equal(call.headers['x-edgegap-user'], 'u1');
     assert.equal(call.body.jsonrpc, '2.0');
     assert.equal(call.body.method, 'message/send');
@@ -134,7 +134,7 @@ test('askSupport sends A2A message/send with one text part and returns the answe
     assert.equal(call.body.params.message.kind, 'message');
     assert.ok(call.body.params.message.messageId);
     // The organization is a header, never part of the body.
-    assert.doesNotMatch(call.raw, /"org"|42/);
+    assert.doesNotMatch(call.raw, /"org"|org-under-test/);
   } finally {
     a.close();
   }
