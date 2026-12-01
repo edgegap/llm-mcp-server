@@ -16,9 +16,12 @@ import { registerTools, serverInstructions } from '../dist/tools.js';
 import { VERSION } from '../dist/version.js';
 import {
   ASK_MAX_BYTES,
+  CONTEXT_ID_MAX,
   agentCardUrl,
   askSupport,
   loadSupportSettings,
+  openContextId,
+  sealContextId,
   searchDocs,
   supportHeaders,
   supportOrigin,
@@ -166,6 +169,53 @@ test('askSupport: clarify and blocked are answers; limits, refusals and JSON-RPC
   assert.ok(!unreachable.ok && unreachable.code === 'NETWORK');
 });
 
+test('askSupport sends a contextId only when it continues a conversation', async () => {
+  const a = await agent(ANSWER);
+  try {
+    await askSupport(a.settings, {}, 'first');
+    assert.ok(!('contextId' in a.calls[0].body.params.message));
+    await askSupport(a.settings, {}, 'and then?', fetch, 'ctx-1');
+    assert.equal(a.calls[1].body.params.message.contextId, 'ctx-1');
+    assert.deepEqual(a.calls[1].body.params.message.parts, [{ kind: 'text', text: 'and then?' }]);
+  } finally {
+    a.close();
+  }
+  const gone = await agent(() => ({ body: { jsonrpc: '2.0', id: 1, error: { code: -32603, message: 'unknown context' } } }));
+  try {
+    const fresh = await askSupport(gone.settings, {}, 'q');
+    assert.ok(!fresh.ok && !/context_id/.test(fresh.message));
+    const continued = await askSupport(gone.settings, {}, 'q', fetch, 'ctx-1');
+    assert.ok(!continued.ok && /without context_id/.test(continued.message));
+  } finally {
+    gone.close();
+  }
+});
+
+test('a context_id opens only for the organization it was sealed to, and says nothing about the key', async () => {
+  const settings = { origin: 'https://support-ai.edgegap.dev', key: KEY };
+  const sealed = await sealContextId(settings, { org: '42' }, 'ctx-1');
+  assert.match(sealed, /^ctx-1\.[A-Za-z0-9_-]{32}$/);
+  assert.ok(sealed.length <= CONTEXT_ID_MAX && !sealed.includes(KEY));
+  assert.equal(await sealContextId(settings, { org: '42' }, 'ctx-1'), sealed, 'the seal is not stable');
+  assert.equal(await openContextId(settings, { org: '42' }, sealed), 'ctx-1');
+  assert.equal(await openContextId(settings, { org: 42, user: 'someone-else' }, sealed), 'ctx-1');
+  // Another organization, signed out, another key, another conversation, or a bare id: refused.
+  assert.equal(await openContextId(settings, { org: '43' }, sealed), undefined);
+  assert.equal(await openContextId(settings, {}, sealed), undefined);
+  assert.equal(await openContextId({ ...settings, key: 'another-key' }, { org: '42' }, sealed), undefined);
+  assert.equal(await openContextId(settings, { org: '42' }, sealed.replace('ctx-1', 'ctx-2')), undefined);
+  for (const bad of ['ctx-1', 'ctx-1.', '.abc', `ctx-1.${'A'.repeat(32)}`, `${sealed}x`, `ctx 1.${sealed.split('.')[1]}`, 'x'.repeat(CONTEXT_ID_MAX + 1)]) {
+    assert.equal(await openContextId(settings, { org: '42' }, bad), undefined, bad);
+  }
+  // Signed out has its own seal, and an id of the agent's with a dot in it survives the round trip.
+  const out = await sealContextId(settings, {}, 'a.b:c');
+  assert.equal(await openContextId(settings, {}, out), 'a.b:c');
+  assert.equal(await openContextId(settings, { org: '42' }, out), undefined);
+  // An id this server could not carry is not handed out.
+  assert.equal(await sealContextId(settings, {}, 'has space'), undefined);
+  assert.equal(await sealContextId(settings, {}, 'x'.repeat(129)), undefined);
+});
+
 test('searchDocs posts the query and limit and returns the passages in order', async () => {
   const a = await agent(() => ({
     body: { results: [
@@ -310,6 +360,70 @@ test('edgegap_ask_support: signed out sends no organization; clarify, limits and
   } finally {
     await l.close();
     limited.close();
+  }
+});
+
+test('edgegap_ask_support: the result\'s context_id continues the conversation, for its own organization only', async () => {
+  const a = await agent(ANSWER);
+  const s = await server({ token: ACCESS_TOKEN, organization: '42', user: 'user-7', support: a.settings });
+  const other = await server({ token: ACCESS_TOKEN, organization: '43', support: a.settings });
+  const signedOut = await server({ support: a.settings });
+  try {
+    const first = await s.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'Why does my deployment stay in Seeking?' } });
+    const id = first.structuredContent.context_id;
+    assert.match(id, /^ctx-1\.[A-Za-z0-9_-]{32}$/);
+    assert.ok(!('contextId' in a.calls[0].body.params.message));
+
+    const next = await s.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'And in Europe?', context_id: id } });
+    assert.ok(!next.isError, text(next));
+    assert.equal(a.calls[1].body.params.message.contextId, 'ctx-1');
+    assert.equal(a.calls[1].headers['x-edgegap-org'], '42');
+    assert.equal(next.structuredContent.context_id, id);
+    // Analytics says a conversation was continued, never which one.
+    assert.equal(s.reports.at(-1).props?.continued ?? s.reports.at(-1).continued, true);
+    assert.ok(!JSON.stringify(s.reports).includes('ctx-1'));
+
+    // The same id from another organization, signed out, bare or altered: refused, and nothing is sent.
+    const sent = a.calls.length;
+    for (const [who, context_id] of [[other, id], [signedOut, id], [s, 'ctx-1'], [s, `${id.slice(0, -1)}${id.endsWith('A') ? 'B' : 'A'}`]]) {
+      const refused = await who.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'And in Europe?', context_id } });
+      assert.ok(refused.isError && /without context_id/.test(text(refused)), text(refused));
+    }
+    const tooLong = await s.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'q', context_id: 'x'.repeat(CONTEXT_ID_MAX + 1) } });
+    assert.ok(tooLong.isError);
+    assert.equal(a.calls.length, sent, 'a refused context_id reached the support agent');
+
+    // Signed out, a conversation continues signed out.
+    const outFirst = await signedOut.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'What is a fleet?' } });
+    const outNext = await signedOut.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'And a host?', context_id: outFirst.structuredContent.context_id } });
+    assert.ok(!outNext.isError, text(outNext));
+    assert.equal(a.calls.at(-1).body.params.message.contextId, 'ctx-1');
+    assert.ok(!('x-edgegap-org' in a.calls.at(-1).headers));
+  } finally {
+    await s.close();
+    await other.close();
+    await signedOut.close();
+    a.close();
+  }
+  // A clarify with a context_id asks for the details and the id; an agent that returns no id gets none invented.
+  const clarify = await agent(() => ({ body: { result: { contextId: 'ctx-9', parts: [{ kind: 'text', text: 'Which engine?' }], metadata: { kind: 'clarify' } } } }));
+  const c = await server({ support: clarify.settings });
+  try {
+    const result = await c.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'It does not work' } });
+    assert.match(result.structuredContent.context_id, /^ctx-9\./);
+    assert.match(result.structuredContent.next_step, /call edgegap_ask_support again with those details and this context_id/);
+  } finally {
+    await c.close();
+    clarify.close();
+  }
+  const none = await agent(() => ({ body: { result: { parts: [{ kind: 'text', text: 'A fleet is…' }], metadata: { kind: 'answer' } } } }));
+  const n = await server({ support: none.settings });
+  try {
+    const result = await n.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'What is a fleet?' } });
+    assert.ok(!result.isError && !('context_id' in result.structuredContent));
+  } finally {
+    await n.close();
+    none.close();
   }
 });
 

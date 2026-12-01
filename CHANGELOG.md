@@ -2,6 +2,12 @@
 
 Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `mcp.edgegap.com`. Dates are npm publish dates. Versions merged but never published (0.5.8, 0.6.0, 0.8.0) shipped as part of the next release. Older entries are summarised from the commit history.
 
+## 0.22.0
+
+- `edgegap_ask_support` keeps a conversation going: its result has a `context_id`, and passing it back as the new optional `context_id` parameter continues that conversation with the support agent (the A2A `contextId`), so a follow-up or the answer to a "clarify" only needs what is new. Without it a call starts a new conversation, as before.
+- A `context_id` only works for the organization it was returned to (or signed out, for a conversation started signed out): it carries a seal this server checks before anything is sent, and one from elsewhere is refused with a message saying to start again without it.
+- No change to the local server's tools or instructions.
+
 ## 0.21.0
 
 - New on the hosted server (`mcp.edgegap.com`): `edgegap_search_docs` searches the Edgegap documentation and returns the matching passages with links to their sections, and `edgegap_ask_support` asks Edgegap's support agent a question (A2A `message/send`) and returns its answer with its sources. Both work signed out; signed in, the support agent also draws on what it knows about the organization. The server calls the support agent with its own service key and the organization and user of the verified token; the developer's access token is never sent there. Registered only when the Worker has the `SUPPORT_AGENT_KEY` secret. The local server and the Docker image do not have them.

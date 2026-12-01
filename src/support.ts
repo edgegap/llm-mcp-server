@@ -30,6 +30,8 @@ export const SEARCH_TIMEOUT_MS = 25_000;
 export const ASK_MAX_BYTES = 32 * 1024;
 export const SEARCH_MAX_QUERY = 1000;
 export const SEARCH_MAX_LIMIT = 10;
+/** The longest context_id a caller may pass: the agent's id, a dot and the seal. */
+export const CONTEXT_ID_MAX = 256;
 
 export const AGENT_CARD_PATH = '/.well-known/agent-card.json';
 
@@ -128,6 +130,56 @@ export interface DocsPassage {
   content?: string;
 }
 
+// ------------------------------------------------------------ context ids ----
+//
+// A follow-up names the conversation it continues with the A2A contextId. The
+// caller holds that id between calls (this server keeps no state), so it comes
+// back as a tool argument. An argument must never widen what a call can reach:
+// the id is handed out sealed to the organization it was issued for, and one
+// that does not carry this server's seal for the caller's organization is
+// refused before anything is sent.
+
+const CONTEXT_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
+const SEAL_LENGTH = 32;
+
+function base64url(bytes: Uint8Array): string {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function contextSeal(key: string, org: string | undefined, contextId: string): Promise<string> {
+  const enc = new TextEncoder();
+  // Derived from the service key by HMAC: the seal says nothing about the key.
+  const k = await crypto.subtle.importKey('raw', enc.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', k, enc.encode(`edgegap-mcp/context/v1\n${org ?? ''}\n${contextId}`));
+  return base64url(new Uint8Array(mac)).slice(0, SEAL_LENGTH);
+}
+
+const orgOf = (caller: SupportCaller): string | undefined => {
+  const org = caller.org === undefined ? undefined : String(caller.org);
+  return org && ORG_HEADER.test(org) ? org : undefined;
+};
+
+/** The context_id handed to the caller: the agent's contextId, sealed to the caller's organization. Undefined when the agent's id is not one this server can carry. */
+export async function sealContextId(settings: SupportSettings, caller: SupportCaller, contextId: string): Promise<string | undefined> {
+  if (!CONTEXT_ID.test(contextId)) return undefined;
+  return `${contextId}.${await contextSeal(settings.key, orgOf(caller), contextId)}`;
+}
+
+/** The agent's contextId inside a context_id this server issued to this caller's organization, or undefined. */
+export async function openContextId(settings: SupportSettings, caller: SupportCaller, sealed: string): Promise<string | undefined> {
+  const dot = sealed.lastIndexOf('.');
+  if (sealed.length > CONTEXT_ID_MAX || dot < 1) return undefined;
+  const contextId = sealed.slice(0, dot);
+  const seal = sealed.slice(dot + 1);
+  if (!CONTEXT_ID.test(contextId) || seal.length !== SEAL_LENGTH) return undefined;
+  const expected = await contextSeal(settings.key, orgOf(caller), contextId);
+  let diff = 0;
+  for (let i = 0; i < SEAL_LENGTH; i++) diff |= seal.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0 ? contextId : undefined;
+}
+
 export type SupportFailure = {
   ok: false;
   code: ErrorCode;
@@ -197,19 +249,26 @@ function networkFailure(err: unknown, timeoutMs: number): SupportFailure {
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
 
 /** What the JSON-RPC error codes of POST /a2a mean to the agent calling the tool. */
-function rpcFailure(code: unknown): SupportFailure {
+function rpcFailure(code: unknown, continued: boolean): SupportFailure {
+  // A conversation the agent no longer has reads as one of these too.
+  const restart = continued ? ' If this keeps failing, the conversation may have ended: call again without context_id and put the earlier exchange in the question.' : '';
   if (code === -32602 || code === -32600 || code === -32700 || code === -32005) {
-    return { ok: false, code: 'VALIDATION_FAILED', message: 'Edgegap support refused the question as malformed. Send plain text.' };
+    return { ok: false, code: 'VALIDATION_FAILED', message: `Edgegap support refused the question as malformed. Send plain text.${restart}` };
   }
-  return { ok: false, code: 'UPSTREAM_ERROR', message: 'Edgegap support could not answer this question. Try again, or rephrase it.' };
+  return { ok: false, code: 'UPSTREAM_ERROR', message: `Edgegap support could not answer this question. Try again, or rephrase it.${restart}` };
 }
 
-/** One question to the support agent: A2A message/send, answered in one call. */
+/**
+ * One question to the support agent: A2A message/send, answered in one call.
+ * `contextId` is the agent's own id of the conversation to continue (already
+ * opened with openContextId); without it the agent starts a new one.
+ */
 export async function askSupport(
   settings: SupportSettings,
   caller: SupportCaller,
   question: string,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  contextId?: string
 ): Promise<AskResult> {
   const id = crypto.randomUUID();
   let res: Response;
@@ -221,7 +280,9 @@ export async function askSupport(
         jsonrpc: '2.0',
         id,
         method: 'message/send',
-        params: { message: { kind: 'message', role: 'user', messageId: id, parts: [{ kind: 'text', text: question }] } },
+        params: {
+          message: { kind: 'message', role: 'user', messageId: id, ...(contextId ? { contextId } : {}), parts: [{ kind: 'text', text: question }] },
+        },
       }),
       // Never follow a redirect with the service key. (Workers has no redirect: 'error'.)
       redirect: 'manual',
@@ -238,7 +299,7 @@ export async function askSupport(
   } catch {
     body = undefined;
   }
-  if (body?.error) return rpcFailure(body.error.code);
+  if (body?.error) return rpcFailure(body.error.code, contextId !== undefined);
   const result = body?.result as
     | { parts?: unknown; contextId?: unknown; metadata?: { kind?: unknown; sources?: unknown } }
     | undefined;
@@ -324,6 +385,7 @@ export const SUPPORT_OUTPUT = {
     kind: str,
     answer: str,
     sources: z.array(z.looseObject({ n: z.number().optional(), title: str, heading: str, url: str })).optional(),
+    context_id: str,
     next_step: str,
   }),
   search: z.looseObject({
@@ -411,22 +473,32 @@ export function registerSupportTools(tool: McpServer['registerTool'], support: S
         'approach fits, what an error or a deployment status means. ' +
         scope +
         ' It answers and does not act: it reads no deployment, opens no ticket and changes nothing, and where the answer ' +
-        'needs an action it names the tool to use. Each call stands alone, with no memory of earlier ones: put everything ' +
-        'it needs in the question (engine and netcode, what was done, the exact error or status, request ids, relevant ' +
-        'log lines), and quote its earlier answer when following up. Never include tokens, passwords or other secrets. ' +
-        'The result\'s kind is "answer", "clarify" (the text is what it needs to know: ask the developer, then call again ' +
-        'with the full question) or "blocked" (it could not answer). An answer can take up to a minute. Questions are ' +
-        'kept by Edgegap support with the organization they came from.',
+        'needs an action it names the tool to use. A first call stands alone: put everything it needs in the question ' +
+        '(engine and netcode, what was done, the exact error or status, request ids, relevant log lines). The result ' +
+        'carries a context_id: pass it back to follow up on that answer or to give the details it asked for, and the ' +
+        'question then only needs what is new. Leave context_id out for an unrelated question. Never include tokens, ' +
+        'passwords or other secrets. The result\'s kind is "answer", "clarify" (the text is what it needs to know: ask ' +
+        'the developer, then call again with those details and the context_id) or "blocked" (it could not answer). An ' +
+        'answer can take up to a minute. Questions are kept by Edgegap support with the organization they came from.',
       inputSchema: {
         question: z
           .string()
           .min(1)
           .describe('The whole question in plain text or Markdown, with the context needed to answer it. Up to 32 KB.'),
+        context_id: z
+          .string()
+          .min(1)
+          .max(CONTEXT_ID_MAX)
+          .optional()
+          .describe(
+            'Continues an earlier conversation: the context_id of a previous edgegap_ask_support result, exactly as returned. ' +
+              'Only valid for the organization it was issued to. Omit to start a new conversation.'
+          ),
       },
       outputSchema: SUPPORT_OUTPUT.ask,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    (async ({ question }: { question: string }): Promise<Result> => {
+    (async ({ question, context_id }: { question: string; context_id?: string }): Promise<Result> => {
       const q = question.trim();
       if (!q) return failed({ ok: false, code: 'VALIDATION_FAILED', message: 'Pass question: what to ask Edgegap support.' }, settings.key);
       const bytes = new TextEncoder().encode(q).length;
@@ -436,21 +508,42 @@ export function registerSupportTools(tool: McpServer['registerTool'], support: S
           settings.key
         );
       }
-      const res = await askSupport(settings, caller, q, doFetch);
+      let contextId: string | undefined;
+      if (context_id !== undefined) {
+        contextId = await openContextId(settings, caller, context_id.trim());
+        if (!contextId) {
+          return failed(
+            {
+              ok: false,
+              code: 'VALIDATION_FAILED',
+              message:
+                'This context_id is not one edgegap_ask_support returned to this organization (a conversation started signed out, or under another organization, cannot be continued here). Call again without context_id and put the earlier exchange in the question.',
+            },
+            settings.key
+          );
+        }
+      }
+      const res = await askSupport(settings, caller, q, doFetch, contextId);
       if (!res.ok) return failed(res, settings.key);
+      const sealed = res.contextId ? await sealContextId(settings, caller, res.contextId) : undefined;
       return done(
         {
           kind: res.kind,
           answer: res.answer,
           sources: res.sources,
+          ...(sealed ? { context_id: sealed } : {}),
           ...(res.kind === 'clarify'
-            ? { next_step: 'Support needs more before it can answer. Get the missing details from the developer, then call edgegap_ask_support again with the full question and those details.' }
+            ? {
+                next_step: sealed
+                  ? 'Support needs more before it can answer. Get the missing details from the developer, then call edgegap_ask_support again with those details and this context_id.'
+                  : 'Support needs more before it can answer. Get the missing details from the developer, then call edgegap_ask_support again with the full question and those details.',
+              }
             : res.kind === 'blocked'
               ? { next_step: 'Support could not answer this. Try edgegap_search_docs, or the developer can reach Edgegap support from the dashboard.' }
               : {}),
         },
         settings.key,
-        { props: { answer_kind: res.kind.slice(0, 20), source_count: res.sources.length, signed_in: caller.org !== undefined } }
+        { props: { answer_kind: res.kind.slice(0, 20), source_count: res.sources.length, signed_in: caller.org !== undefined, continued: contextId !== undefined } }
       );
     }) as never
   );

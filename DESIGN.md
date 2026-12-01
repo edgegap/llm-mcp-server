@@ -141,6 +141,17 @@ The question itself is sent, and the support agent keeps it with the organizatio
 tool description says so, and tells the agent to leave secrets out. Analytics records that the tool
 was called, how the answer was classified and how many sources it had, never the question or the answer.
 
+**Follow-ups.** The support agent answers with the A2A `contextId` of the conversation, and a
+message that carries one continues it. This server keeps no state, so the caller holds the id between
+calls and passes it back as `context_id`. That makes it a tool argument, and an argument must not
+widen what a call can reach: the id is handed out as `<contextId>.<seal>`, where the seal is an
+HMAC-SHA-256 over the organization of the verified token (empty when signed out) and the contextId,
+keyed with the service key. A `context_id` without this server's seal for the caller's organization
+is refused before anything is sent, so a conversation can only be continued by the organization that
+started it, whatever the support agent does with an id from elsewhere. The seal is truncated and
+one-way; it does not reveal the service key. Rotating the service key ends open conversations, which
+then start again without a `context_id`.
+
 The local server and the Docker image have no service key and do not register these tools.
 
 ## Why relays are not the default
