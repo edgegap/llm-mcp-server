@@ -473,12 +473,14 @@ export function registerSupportTools(tool: McpServer['registerTool'], support: S
         'approach fits, what an error or a deployment status means. ' +
         scope +
         ' It answers and does not act: it reads no deployment, opens no ticket and changes nothing, and where the answer ' +
-        'needs an action it names the tool to use. A first call stands alone: put everything it needs in the question ' +
-        '(engine and netcode, what was done, the exact error or status, request ids, relevant log lines). The result ' +
-        'carries a context_id: pass it back to follow up on that answer or to give the details it asked for, and the ' +
-        'question then only needs what is new. Leave context_id out for an unrelated question. Never include tokens, ' +
-        'passwords or other secrets. The result\'s kind is "answer", "clarify" (the text is what it needs to know: ask ' +
-        'the developer, then call again with those details and the context_id) or "blocked" (it could not answer). An ' +
+        'needs an action it names the tool to use. Put everything it needs in the question (engine and netcode, what ' +
+        'was done, the exact error or status, request ids, relevant log lines). The result carries a context_id: pass ' +
+        'it back when following up on that answer or giving the details it asked for, so support can tie the calls ' +
+        'together. A follow-up still carries its own context: restate the question and quote the part of the earlier ' +
+        'answer it is about, since support may not have the earlier exchange in front of it. Leave context_id out for ' +
+        'an unrelated question. Never include tokens, passwords or other secrets. The result\'s kind is "answer", ' +
+        '"clarify" (the text is what it needs to know: ask the developer, then call again with the full question, ' +
+        'those details and the context_id) or "blocked" (it could not answer). An ' +
         'answer can take up to a minute. Questions are kept by Edgegap support with the organization they came from.',
       inputSchema: {
         question: z
@@ -535,7 +537,7 @@ export function registerSupportTools(tool: McpServer['registerTool'], support: S
           ...(res.kind === 'clarify'
             ? {
                 next_step: sealed
-                  ? 'Support needs more before it can answer. Get the missing details from the developer, then call edgegap_ask_support again with those details and this context_id.'
+                  ? 'Support needs more before it can answer. Get the missing details from the developer, then call edgegap_ask_support again with the full question, those details and this context_id.'
                   : 'Support needs more before it can answer. Get the missing details from the developer, then call edgegap_ask_support again with the full question and those details.',
               }
             : res.kind === 'blocked'

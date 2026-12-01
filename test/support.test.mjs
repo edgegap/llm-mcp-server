@@ -411,7 +411,11 @@ test('edgegap_ask_support: the result\'s context_id continues the conversation, 
   try {
     const result = await c.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'It does not work' } });
     assert.match(result.structuredContent.context_id, /^ctx-9\./);
-    assert.match(result.structuredContent.next_step, /call edgegap_ask_support again with those details and this context_id/);
+    assert.match(result.structuredContent.next_step, /call edgegap_ask_support again with the full question, those details and this context_id/);
+    // A follow-up is told to carry its own context: the id ties calls together, it does not replace the question.
+    const ask = (await c.client.listTools()).tools.find((t) => t.name === 'edgegap_ask_support');
+    assert.match(ask.description, /A follow-up still carries its own context/);
+    assert.doesNotMatch(ask.description, /only needs what is new/);
   } finally {
     await c.close();
     clarify.close();

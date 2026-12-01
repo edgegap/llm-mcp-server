@@ -204,7 +204,7 @@ The local server runs on your machine with an API token instead of a sign-in. Le
 }
 ```
 
-Needs Node 18+. Pin a version in production (`@edgegap/mcp@0.22.0`) rather than floating on latest. Registered in the official MCP registry as `com.edgegap/mcp` (earlier versions are under `dev.edgegap/mcp`).
+Needs Node 18+. Pin a version in production (`@edgegap/mcp@0.22.1`) rather than floating on latest. Registered in the official MCP registry as `com.edgegap/mcp` (earlier versions are under `dev.edgegap/mcp`).
 
 Generate (and view) your API tokens in [Dashboard - User Settings / Tokens](https://app.edgegap.com/user-settings?tab=tokens).
 
@@ -351,7 +351,7 @@ On `mcp.edgegap.com`, two more tools reach Edgegap's support agent. They need no
 | Tool | What it does |
 | --- | --- |
 | `edgegap_search_docs` | Searches the Edgegap documentation and returns the matching passages, each with its page title, section heading and a link to that section. |
-| `edgegap_ask_support` | Asks Edgegap's support agent a question and returns its answer with the documentation pages it relied on. It answers and does not act. A first call stands alone, so the question carries its own context; the result's `context_id` continues that conversation in a later call. |
+| `edgegap_ask_support` | Asks Edgegap's support agent a question and returns its answer with the documentation pages it relied on. It answers and does not act. Every question carries its own context; the result's `context_id`, passed back on a follow-up, ties the calls to one conversation. |
 
 ### Logs and Files (Endpoint Storage)
 

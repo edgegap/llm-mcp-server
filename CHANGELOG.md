@@ -2,6 +2,11 @@
 
 Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `mcp.edgegap.com`. Dates are npm publish dates. Versions merged but never published (0.5.8, 0.6.0, 0.8.0) shipped as part of the next release. Older entries are summarised from the commit history.
 
+## 0.22.1
+
+- `edgegap_ask_support`: the description and the "clarify" next step no longer say a follow-up with a `context_id` only needs what is new. A follow-up restates the question and quotes the part of the earlier answer it is about; the `context_id` ties the calls to one conversation.
+- No change to the local server's tools or instructions.
+
 ## 0.22.0
 
 - `edgegap_ask_support` keeps a conversation going: its result has a `context_id`, and passing it back as the new optional `context_id` parameter continues that conversation with the support agent (the A2A `contextId`), so a follow-up or the answer to a "clarify" only needs what is new. Without it a call starts a new conversation, as before.
