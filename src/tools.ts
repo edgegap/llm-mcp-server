@@ -37,6 +37,7 @@ import {
   type SkillsCheckOptions,
 } from './skillsversion.js';
 import type { SkillsEnv, SkillsInstall, InstalledSkill } from './skillsversion.js';
+import { registerSupportTools, type SupportOptions } from './support.js';
 
 /**
  * An app version env var as the API takes it. is_hidden is the API's field for a secret value
@@ -954,6 +955,11 @@ export interface RegisterOptions {
   securitySchemes?: (tool: string) => unknown[] | undefined;
   /** The hosted Worker's OAuth mode: the organization the access token is bound to, for edgegap_context. */
   organization?: string;
+  /**
+   * The hosted Worker only, and only when it holds the support agent's service
+   * key: registers edgegap_search_docs and edgegap_ask_support (src/support.ts).
+   */
+  support?: SupportOptions;
 }
 
 export function registerTools(
@@ -4444,6 +4450,7 @@ export function registerTools(
   );
 
   registerSkills(server, tool, config, options);
+  if (options.support) registerSupportTools(tool, options.support);
 }
 
 // ==================================================================== skills ====
