@@ -7,6 +7,7 @@ Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `
 - New on the hosted server (`mcp.edgegap.com`): `edgegap_search_docs` searches the Edgegap documentation and returns the matching passages with links to their sections, and `edgegap_ask_support` asks Edgegap's support agent a question (A2A `message/send`) and returns its answer with its sources. Both work signed out; signed in, the support agent also draws on what it knows about the organization. The server calls the support agent with its own service key and the organization and user of the verified token; the developer's access token is never sent there. Registered only when the Worker has the `SUPPORT_AGENT_KEY` secret. The local server and the Docker image do not have them.
 - The hosted server publishes its [MCP Server Card](https://github.com/modelcontextprotocol/ext-server-card) at `/mcp/server-card`, the same card at `/.well-known/mcp.json` and `/.well-known/mcp/server-card.json`, and an AI Catalog pointing at it at `/.well-known/ai-catalog.json`, so clients and scanners can find how to connect before connecting.
 - `/.well-known/agent-card.json` on the hosted server redirects (302) to the support agent's A2A agent card.
+- Dependencies: `cross-spawn` 7.1.2, `hono` 4.13.23 and `@hono/node-server` 2.1.11 (transitive, through the MCP SDK), for the advisories `npm audit` reported on 2026-12-01.
 - No change to the local server's tools or instructions.
 
 ## 0.20.12
