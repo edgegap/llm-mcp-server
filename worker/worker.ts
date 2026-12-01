@@ -66,9 +66,11 @@ import {
 } from '../src/oauth.js';
 import { VERSION } from '../src/version.js';
 import { helpPageResponse, wantsHelpPage } from '../src/browserpage.js';
+import { discoveryDocument, discoveryResponse, DISCOVERY_CORS } from '../src/servercard.js';
+import { AGENT_CARD_PATH, agentCardUrl, loadSupportSettings, supportOrigin, type SupportEnv, type SupportSettings } from '../src/support.js';
 import { createAnalytics, type TelemetryEnv } from './telemetry.js';
 
-export interface Env extends TelemetryEnv, OAuthEnv {
+export interface Env extends TelemetryEnv, OAuthEnv, SupportEnv {
   /** The Edgegap API base URL. Default https://api.edgegap.com. */
   EDGEGAP_API_URL?: string;
   EDGEGAP_APP_ALLOWLIST?: string;
@@ -132,7 +134,7 @@ interface Session {
   authProblem?: 'absent' | 'foreign';
   /** OAuth mode: the verified token's claims. */
   claims?: AccessTokenClaims;
-  options: Pick<RegisterOptions, 'hidden' | 'securitySchemes' | 'organization'>;
+  options: Pick<RegisterOptions, 'hidden' | 'securitySchemes' | 'organization' | 'support'>;
   /**
    * Browser origins the MCP handler accepts by hostname: its default (localhost
    * only) in token mode, every one in OAuth mode, where the gate has already
@@ -211,7 +213,13 @@ async function tokenMode(request: Request, env: Env, ctx: ExecutionContext): Pro
 }
 
 /** OAuth mode: the request passes the gate in src/oauth.ts, then runs as the token's principal. */
-async function oauthMode(request: Request, env: Env, ctx: ExecutionContext, settings: OAuthSettings): Promise<Response> {
+async function oauthMode(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  settings: OAuthSettings,
+  support: SupportSettings | undefined
+): Promise<Response> {
   const body = request.method === 'POST' ? await request.clone().json().catch(() => undefined) : undefined;
   const decision = await gate(
     {
@@ -234,7 +242,14 @@ async function oauthMode(request: Request, env: Env, ctx: ExecutionContext, sett
     instructions: serverInstructions('oauth'),
     token: decision.token,
     claims: decision.claims,
-    options: { hidden: oauthHiddenTool, securitySchemes, organization: decision.claims?.org },
+    options: {
+      hidden: oauthHiddenTool,
+      securitySchemes,
+      organization: decision.claims?.org,
+      // The support agent is told the organization and user the verified token
+      // names, never the token itself and never anything a tool argument says.
+      ...(support ? { support: { settings: support, org: decision.claims?.org, user: decision.claims?.sub } } : {}),
+    },
     allowedOriginHostnames: '*',
   });
 }
@@ -254,9 +269,13 @@ export default {
     }
 
     let settings: OAuthSettings | undefined;
+    let support: SupportSettings | undefined;
+    let supportAgent: string | undefined;
     try {
       if (oauthEnabled(env)) settings = loadOAuthSettings(env, request.url);
       parseBaseUrl(env.EDGEGAP_API_URL);
+      supportAgent = supportOrigin(env);
+      support = loadSupportSettings(env);
     } catch (err) {
       if (!(err instanceof ConfigError)) throw err;
       // The message names a var, never a value a client sent.
@@ -269,12 +288,29 @@ export default {
       return json(200, protectedResourceMetadata(settings), { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=300' });
     }
 
+    // Pre-connection discovery (src/servercard.ts): the MCP Server Card at
+    // <mcp url>/server-card and the well-known paths scanners read, and the AI
+    // Catalog naming it. Public, and before the /mcp check below, which would
+    // hand /mcp/server-card to the MCP handler.
+    const discovery = discoveryDocument(url.pathname, settings?.resource ?? `${url.origin}/mcp`);
+    if (discovery) return discoveryResponse(request.method, request.headers.get('If-None-Match'), discovery);
+
+    // A client looking for Edgegap's A2A agent on this domain is sent to the
+    // support agent's own card, whose url is where A2A calls go. A redirect,
+    // not a copy, so there is one card.
+    if (supportAgent && url.pathname === AGENT_CARD_PATH && (request.method === 'GET' || request.method === 'HEAD')) {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: agentCardUrl(supportAgent), 'Cache-Control': 'public, max-age=300', ...DISCOVERY_CORS },
+      });
+    }
+
     // startsWith, not strict equality: Streamable HTTP uses subpaths and an
     // equality check breaks the connection in a way that is hard to debug.
     if (!url.pathname.startsWith('/mcp')) {
       return new Response('Not found', { status: 404 });
     }
 
-    return settings ? oauthMode(request, env, ctx, settings) : tokenMode(request, env, ctx);
+    return settings ? oauthMode(request, env, ctx, settings, support) : tokenMode(request, env, ctx);
   },
 };

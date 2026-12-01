@@ -121,6 +121,28 @@ organization. Both are unaffected by this gap.
 
 Reported by Syed Anas Mohiuddin, September 2026.
 
+## The support agent
+
+On the hosted server, `edgegap_search_docs` and `edgegap_ask_support` call Edgegap's support agent
+(`src/support.ts`): `POST /docs/search`, and `POST /a2a` with the A2A protocol's `message/send`.
+
+This is the one place the hosted server holds a credential of its own: `SUPPORT_AGENT_KEY`, the
+service key the support agent admits it with. It is not an Edgegap API credential and gives no access
+to any account. What the support agent is told about the caller:
+
+- **Never the developer's token.** An access token issued for `mcp.edgegap.com` is for this server
+  alone; forwarding it would be token passthrough, and the support agent refuses it anyway.
+- **The organization and user of the token this server verified**, as `X-Edgegap-Org` and
+  `X-Edgegap-User`. They come from the token's claims and from nowhere else: no tool argument names
+  an organization, so a call can only reach its own organization's memory.
+- **Signed out, neither.** The support agent then answers from product knowledge alone.
+
+The question itself is sent, and the support agent keeps it with the organization it came from; the
+tool description says so, and tells the agent to leave secrets out. Analytics records that the tool
+was called, how the answer was classified and how many sources it had, never the question or the answer.
+
+The local server and the Docker image have no service key and do not register these tools.
+
 ## Why relays are not the default
 
 The server recommends a dedicated server by default, and tells the agent so in its instructions, in the tool descriptions, and in every relay result. See the comparison in the [README](README.md#dedicated-servers-or-relays).

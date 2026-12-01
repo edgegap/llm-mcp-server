@@ -204,7 +204,7 @@ The local server runs on your machine with an API token instead of a sign-in. Le
 }
 ```
 
-Needs Node 18+. Pin a version in production (`@edgegap/mcp@0.20.12`) rather than floating on latest. Registered in the official MCP registry as `com.edgegap/mcp` (earlier versions are under `dev.edgegap/mcp`).
+Needs Node 18+. Pin a version in production (`@edgegap/mcp@0.21.0`) rather than floating on latest. Registered in the official MCP registry as `com.edgegap/mcp` (earlier versions are under `dev.edgegap/mcp`).
 
 Generate (and view) your API tokens in [Dashboard - User Settings / Tokens](https://app.edgegap.com/user-settings?tab=tokens).
 
@@ -344,6 +344,15 @@ Your agent picks the right tool from your request. You don't need to name them, 
 | `edgegap_tag_deployment` ● | Adds or removes tags on a running deployment, e.g. to mark a match. The `edgegap-mcp` tag stays. |
 | `edgegap_report_deployment` ● | Reports a deployment to Edgegap with a reason, for a studio's moderation backend. It keeps running. |
 
+### Docs and Support (Hosted Server)
+
+On `mcp.edgegap.com`, two more tools reach Edgegap's support agent. They need no sign-in; signed in, the support agent also draws on what it knows about your organization.
+
+| Tool | What it does |
+| --- | --- |
+| `edgegap_search_docs` | Searches the Edgegap documentation and returns the matching passages, each with its page title, section heading and a link to that section. |
+| `edgegap_ask_support` | Asks Edgegap's support agent a question and returns its answer with the documentation pages it relied on. It answers and does not act; each call stands alone, so the question carries its own context. |
+
 ### Logs and Files (Endpoint Storage)
 
 Container logs disappear with the deployment unless they are exported to your own S3-compatible bucket.
@@ -479,12 +488,14 @@ In OAuth mode the Worker:
 - serves its RFC 9728 metadata at `/.well-known/oauth-protected-resource/mcp` (and without the path);
 - verifies each access token against the issuer's JWKS (RS256, `typ: at+jwt`, a published `kid`, `iss`, `aud` containing its own `MCP_RESOURCE_URL`, `exp`, `nbf`) and forwards it unchanged to the API as `Authorization: Bearer` (why that isn't token passthrough: [worker/DECISION.md](worker/DECISION.md));
 - answers a tool the token's scopes don't cover with 403 `insufficient_scope` and the scopes to ask for (step-up), and lists only the tools whose API routes accept OAuth tokens, each with `_meta.securitySchemes`. The relay tools are not listed yet, and `edgegap_get_registry_credentials` answers the dashboard steps instead of credentials;
-- explains the API's refusals by their error code: reconnect the server, ask an owner or admin for more access, not available through sign-in, or retry shortly.
+- explains the API's refusals by their error code: reconnect the server, ask an owner or admin for more access, not available through sign-in, or retry shortly;
+- serves its [MCP Server Card](https://github.com/modelcontextprotocol/ext-server-card) at `/mcp/server-card` (`application/mcp-server-card+json`), the same card at `/.well-known/mcp.json` and `/.well-known/mcp/server-card.json`, and an AI Catalog naming it at `/.well-known/ai-catalog.json`. All are public, with CORS, an hour of caching and an ETag;
+- with `SUPPORT_AGENT_URL` set, redirects `/.well-known/agent-card.json` to the support agent's A2A agent card, and with the `SUPPORT_AGENT_KEY` secret too, registers `edgegap_search_docs` and `edgegap_ask_support`. Those call the support agent with that service key and the organization and user of the verified token (`X-Edgegap-Org`, `X-Edgegap-User`); the developer's access token is never sent there.
 
 Deploys are manual: nothing deploys a Worker from CI. From a checkout of the commit to release, logged in with `npx wrangler login`:
 
 1. Check the bundle: `npx wrangler deploy --config worker/wrangler.jsonc --env staging --dry-run --outdir=.wrangler/dryrun`.
-2. First deploy of an environment only: set its secrets, `npx wrangler secret put POSTHOG_API_KEY --config worker/wrangler.jsonc --env staging`, then `TELEMETRY_SALT` the same way. Without them it sends no analytics.
+2. First deploy of an environment only: set its secrets, `npx wrangler secret put POSTHOG_API_KEY --config worker/wrangler.jsonc --env staging`, then `TELEMETRY_SALT` the same way. Without them it sends no analytics. `SUPPORT_AGENT_KEY`, set the same way, is the support agent's service key; without it the docs search and support tools are not registered.
 3. Deploy: `npx wrangler deploy --config worker/wrangler.jsonc --env staging`. The first deploy creates the custom domain and its DNS record.
 4. Check: `curl https://mcp-staging.edgegap.dev/.well-known/oauth-protected-resource/mcp` names the right `resource` and issuer, and an MCP client adding the URL is sent to the Edgegap sign-in.
 5. Roll back if needed: `npx wrangler rollback --config worker/wrangler.jsonc --env staging`.

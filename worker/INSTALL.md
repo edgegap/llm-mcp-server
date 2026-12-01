@@ -153,6 +153,19 @@ non-reversible IDs, and without it every event is anonymous. Keep it
 unchanged, or every organization shows up as new. What is sent is listed in
 `worker/telemetry.ts`; `npm run test:worker` checks it end to end.
 
+Optional, once: the docs search and support tools. `SUPPORT_AGENT_URL` in
+`wrangler.jsonc` is the support agent's origin; the tools also need its service
+key (the agent's `A2A_SERVICE_KEY`), which is a secret:
+
+```bash
+npx wrangler secret put SUPPORT_AGENT_KEY --config worker/wrangler.jsonc
+```
+
+Without it `edgegap_search_docs` and `edgegap_ask_support` are not registered,
+and nothing else changes. The key is this Worker's own credential to the
+support agent. It is not a customer credential, and the developer's access
+token is never sent to the support agent.
+
 PostHog's intent capture is off: it adds `context`, `conversation_id` and
 `llm_model` parameters to every tool, changing their schemas, and records text
 the agent writes. To turn it on, set `"POSTHOG_AGENT_FIELDS": "1"` under
