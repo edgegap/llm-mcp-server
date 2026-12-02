@@ -17,11 +17,12 @@ import { VERSION } from '../dist/version.js';
 import {
   ASK_MAX_BYTES,
   CONTEXT_ID_MAX,
+  MISSING_SOURCES,
   agentCardUrl,
   askSupport,
   loadSupportSettings,
-  openContextId,
-  sealContextId,
+  missingSources,
+  readContextId,
   searchDocs,
   supportHeaders,
   supportOrigin,
@@ -92,24 +93,21 @@ test('the service key is only ever sent over https, to a bare origin', () => {
   assert.equal(supportOrigin({ SUPPORT_AGENT_URL: 'http://127.0.0.1:8123' }), 'http://127.0.0.1:8123');
 });
 
-test('headers: the service key, the organization and user of the verified token, nothing malformed', () => {
+test('headers: the service key, and the developer\'s own token only when signed in', () => {
   const settings = { origin: 'https://support-ai.edgegap.dev', key: KEY };
-  const signedIn = supportHeaders(settings, { org: '12239', user: 'user_01H.x@edgegap:a-b' });
+  const signedIn = supportHeaders(settings, { token: ACCESS_TOKEN });
   assert.equal(signedIn.Authorization, `Bearer ${KEY}`);
-  assert.equal(signedIn['X-Edgegap-Org'], '12239');
-  assert.equal(signedIn['X-Edgegap-User'], 'user_01H.x@edgegap:a-b');
+  assert.equal(signedIn['X-Edgegap-User-Token'], ACCESS_TOKEN);
   assert.equal(signedIn['User-Agent'], `edgegap-mcp/${VERSION}`);
+  // The agent takes the organization and the person from the token: no header names them.
+  assert.ok(!('X-Edgegap-Org' in signedIn) && !('X-Edgegap-User' in signedIn));
 
   const signedOut = supportHeaders(settings, {});
-  assert.ok(!('X-Edgegap-Org' in signedOut) && !('X-Edgegap-User' in signedOut));
-  // A user is attribution inside an organization: never sent without one.
-  assert.ok(!('X-Edgegap-User' in supportHeaders(settings, { user: 'someone' })));
-  // The agent answers 400 to a malformed header, so one is left out instead.
-  assert.ok(!('X-Edgegap-Org' in supportHeaders(settings, { org: 'bad org\r\nX-Evil: 1' })));
-  assert.ok(!('X-Edgegap-User' in supportHeaders(settings, { org: '1', user: 'a b' })));
-  assert.ok(!('X-Edgegap-User' in supportHeaders(settings, { org: '1', user: 'x'.repeat(129) })));
-  // An organization the issuer wrote as a number still goes out.
-  assert.equal(supportHeaders(settings, { org: 987650 })['X-Edgegap-Org'], '987650');
+  assert.deepEqual(Object.keys(signedOut).filter((h) => /^x-edgegap/i.test(h)), []);
+  // Only a JWT goes out: anything else is left out, never sent malformed.
+  for (const bad of ['', 'not-a-jwt', 'a.b', 'a.b.c.d', 'a.b.c\r\nX-Evil: 1', 'a b.c.d', KEY]) {
+    assert.ok(!('X-Edgegap-User-Token' in supportHeaders(settings, { token: bad })), bad);
+  }
 });
 
 // ------------------------------------------------------------ the calls ----
@@ -117,27 +115,29 @@ test('headers: the service key, the organization and user of the verified token,
 test('askSupport sends A2A message/send with one text part and returns the answer and its sources', async () => {
   const a = await agent(ANSWER);
   try {
-    const res = await askSupport(a.settings, { org: 'org-under-test', user: 'u1' }, 'Why does my deployment stay in Seeking?');
+    const res = await askSupport(a.settings, { token: ACCESS_TOKEN }, 'Why does my deployment stay in Seeking?');
     assert.deepEqual(res, {
       ok: true,
       kind: 'answer',
       answer: 'It stays in Seeking until a location is found.\n\nSee the docs [1].',
       sources: [{ n: 1, title: 'Deployments', heading: 'Statuses', url: 'https://docs.edgegap.com/docs/deployment#statuses' }],
+      missing: [],
       contextId: 'ctx-1',
     });
     const [call] = a.calls;
     assert.equal(`${call.method} ${call.url}`, 'POST /a2a');
     assert.equal(call.headers.authorization, `Bearer ${KEY}`);
-    assert.equal(call.headers['x-edgegap-org'], 'org-under-test');
-    assert.equal(call.headers['x-edgegap-user'], 'u1');
+    assert.equal(call.headers['x-edgegap-user-token'], ACCESS_TOKEN);
+    assert.ok(!('x-edgegap-org' in call.headers) && !('x-edgegap-user' in call.headers));
     assert.equal(call.body.jsonrpc, '2.0');
     assert.equal(call.body.method, 'message/send');
     assert.deepEqual(call.body.params.message.parts, [{ kind: 'text', text: 'Why does my deployment stay in Seeking?' }]);
     assert.equal(call.body.params.message.role, 'user');
     assert.equal(call.body.params.message.kind, 'message');
     assert.ok(call.body.params.message.messageId);
-    // The organization is a header, never part of the body.
-    assert.doesNotMatch(call.raw, /"org"|org-under-test/);
+    // The token is a header, never part of the body, and an ordinary question asks for no ticket.
+    assert.ok(!call.raw.includes(ACCESS_TOKEN));
+    assert.ok(!('metadata' in call.body.params.message));
   } finally {
     a.close();
   }
@@ -145,8 +145,8 @@ test('askSupport sends A2A message/send with one text part and returns the answe
 
 test('askSupport: clarify and blocked are answers; limits, refusals and JSON-RPC errors are failures', async () => {
   const cases = [
-    [() => ({ body: { result: { parts: [{ kind: 'text', text: 'Which engine?' }], metadata: { kind: 'clarify' } } } }), (r) => r.ok && r.kind === 'clarify' && r.answer === 'Which engine?' && r.sources.length === 0],
-    [() => ({ body: { result: { parts: [{ kind: 'text', text: 'I can not help with that.' }], metadata: { kind: 'blocked' } } } }), (r) => r.ok && r.kind === 'blocked'],
+    [() => ({ body: { result: { parts: [{ kind: 'text', text: 'Which engine?' }], metadata: { kind: 'clarify', missing: ['engine', 'logs', 'Not A Key', 7] } } } }), (r) => r.ok && r.kind === 'clarify' && r.answer === 'Which engine?' && r.sources.length === 0 && r.missing.join() === 'engine,logs'],
+    [() => ({ body: { result: { parts: [{ kind: 'text', text: 'I can not help with that.' }], metadata: { kind: 'blocked' } } } }), (r) => r.ok && r.kind === 'blocked' && r.missing.length === 0],
     [() => ({ status: 429, headers: { 'Retry-After': '120' }, body: {} }), (r) => !r.ok && r.code === 'RATE_LIMITED' && r.retryAfterSeconds === 120 && /in 120 seconds/.test(r.message)],
     [() => ({ status: 503, headers: { 'Retry-After': '3600' }, body: {} }), (r) => !r.ok && r.code === 'UPSTREAM_ERROR' && r.status === 503 && /edgegap_search_docs/.test(r.message)],
     [() => ({ status: 401, headers: { 'WWW-Authenticate': 'Bearer' }, body: {} }), (r) => !r.ok && r.code === 'UPSTREAM_REJECTED' && /do not retry/.test(r.message)],
@@ -169,51 +169,83 @@ test('askSupport: clarify and blocked are answers; limits, refusals and JSON-RPC
   assert.ok(!unreachable.ok && unreachable.code === 'NETWORK');
 });
 
-test('askSupport sends a contextId only when it continues a conversation', async () => {
+test('askSupport signed in: a 401 is the sign-in to renew, a 403 a token with no organization', async () => {
+  const unverified = await agent(() => ({ status: 401, headers: { 'WWW-Authenticate': 'Bearer' }, body: {} }));
+  try {
+    const res = await askSupport(unverified.settings, { token: ACCESS_TOKEN }, 'q');
+    assert.ok(!res.ok && res.code === 'AUTH_REJECTED' && res.status === 401 && /sign in again/.test(res.message), JSON.stringify(res));
+    const search = await searchDocs(unverified.settings, { token: ACCESS_TOKEN }, 'q', 5);
+    assert.ok(!search.ok && search.code === 'AUTH_REJECTED');
+  } finally {
+    unverified.close();
+  }
+  const noOrg = await agent(() => ({ status: 403, body: {} }));
+  try {
+    const res = await askSupport(noOrg.settings, { token: ACCESS_TOKEN }, 'q');
+    assert.ok(!res.ok && res.code === 'FORBIDDEN' && /organization/.test(res.message), JSON.stringify(res));
+    // Signed out, a 403 can only be about this server.
+    const out = await askSupport(noOrg.settings, {}, 'q');
+    assert.ok(!out.ok && out.code === 'UPSTREAM_REJECTED');
+  } finally {
+    noOrg.close();
+  }
+});
+
+test('askSupport sends a contextId only when it continues a conversation, and -32050 says to start over', async () => {
   const a = await agent(ANSWER);
   try {
     await askSupport(a.settings, {}, 'first');
     assert.ok(!('contextId' in a.calls[0].body.params.message));
-    await askSupport(a.settings, {}, 'and then?', fetch, 'ctx-1');
+    await askSupport(a.settings, {}, 'and then?', fetch, { contextId: 'ctx-1' });
     assert.equal(a.calls[1].body.params.message.contextId, 'ctx-1');
     assert.deepEqual(a.calls[1].body.params.message.parts, [{ kind: 'text', text: 'and then?' }]);
   } finally {
     a.close();
   }
-  const gone = await agent(() => ({ body: { jsonrpc: '2.0', id: 1, error: { code: -32603, message: 'unknown context' } } }));
-  try {
-    const fresh = await askSupport(gone.settings, {}, 'q');
-    assert.ok(!fresh.ok && !/context_id/.test(fresh.message));
-    const continued = await askSupport(gone.settings, {}, 'q', fetch, 'ctx-1');
-    assert.ok(!continued.ok && /without context_id/.test(continued.message));
-  } finally {
-    gone.close();
+  for (const [reason, says] of [['expired', /expired: it had no message for 30 days/], ['unknown', /no conversation with this context_id for this caller/], [undefined, /no conversation with this context_id/]]) {
+    const gone = await agent(() => ({ body: { jsonrpc: '2.0', id: 1, error: { code: -32050, message: 'context not found', ...(reason ? { data: { reason } } : {}) } } }));
+    try {
+      const res = await askSupport(gone.settings, { token: ACCESS_TOKEN }, 'q', fetch, { contextId: 'ctx-1' });
+      assert.ok(!res.ok && res.code === 'NOT_FOUND', JSON.stringify(res));
+      assert.match(res.message, says);
+      assert.match(res.message, /call again without context_id/);
+    } finally {
+      gone.close();
+    }
   }
 });
 
-test('a context_id opens only for the organization it was sealed to, and says nothing about the key', async () => {
-  const settings = { origin: 'https://support-ai.edgegap.dev', key: KEY };
-  const sealed = await sealContextId(settings, { org: '42' }, 'ctx-1');
-  assert.match(sealed, /^ctx-1\.[A-Za-z0-9_-]{32}$/);
-  assert.ok(sealed.length <= CONTEXT_ID_MAX && !sealed.includes(KEY));
-  assert.equal(await sealContextId(settings, { org: '42' }, 'ctx-1'), sealed, 'the seal is not stable');
-  assert.equal(await openContextId(settings, { org: '42' }, sealed), 'ctx-1');
-  assert.equal(await openContextId(settings, { org: 42, user: 'someone-else' }, sealed), 'ctx-1');
-  // Another organization, signed out, another key, another conversation, or a bare id: refused.
-  assert.equal(await openContextId(settings, { org: '43' }, sealed), undefined);
-  assert.equal(await openContextId(settings, {}, sealed), undefined);
-  assert.equal(await openContextId({ ...settings, key: 'another-key' }, { org: '42' }, sealed), undefined);
-  assert.equal(await openContextId(settings, { org: '42' }, sealed.replace('ctx-1', 'ctx-2')), undefined);
-  for (const bad of ['ctx-1', 'ctx-1.', '.abc', `ctx-1.${'A'.repeat(32)}`, `${sealed}x`, `ctx 1.${sealed.split('.')[1]}`, 'x'.repeat(CONTEXT_ID_MAX + 1)]) {
-    assert.equal(await openContextId(settings, { org: '42' }, bad), undefined, bad);
+test('a context_id goes to the agent as it was issued: no seal, and nothing that could not be an id', () => {
+  assert.equal(readContextId('ctx-4f9a2c'), 'ctx-4f9a2c');
+  assert.equal(readContextId('  ctx-4f9a2c\n'), 'ctx-4f9a2c');
+  assert.equal(readContextId('a.b:c_d-e'), 'a.b:c_d-e');
+  assert.equal(readContextId('x'.repeat(CONTEXT_ID_MAX)), 'x'.repeat(CONTEXT_ID_MAX));
+  for (const bad of ['', ' ', 'has space', 'ctx/1', 'ctx-1"', 'ctx\r\n1', 'x'.repeat(CONTEXT_ID_MAX + 1)]) {
+    assert.equal(readContextId(bad), undefined, JSON.stringify(bad));
   }
-  // Signed out has its own seal, and an id of the agent's with a dot in it survives the round trip.
-  const out = await sealContextId(settings, {}, 'a.b:c');
-  assert.equal(await openContextId(settings, {}, out), 'a.b:c');
-  assert.equal(await openContextId(settings, { org: '42' }, out), undefined);
-  // An id this server could not carry is not handed out.
-  assert.equal(await sealContextId(settings, {}, 'has space'), undefined);
-  assert.equal(await sealContextId(settings, {}, 'x'.repeat(129)), undefined);
+});
+
+test('askSupport asks for a ticket only when told to, with the contact email beside it', async () => {
+  const a = await agent(ANSWER);
+  try {
+    await askSupport(a.settings, { token: ACCESS_TOKEN }, 'Please open a ticket.', fetch, { contextId: 'ctx-1', openTicket: true, contactEmail: 'dev@studio.example' });
+    assert.deepEqual(a.calls[0].body.params.message.metadata, { openTicket: true, contactEmail: 'dev@studio.example' });
+    assert.equal(a.calls[0].body.params.message.contextId, 'ctx-1');
+    await askSupport(a.settings, { token: ACCESS_TOKEN }, 'Please open a ticket.', fetch, { openTicket: true });
+    assert.deepEqual(a.calls[1].body.params.message.metadata, { openTicket: true });
+    // A contact email alone asks for nothing.
+    await askSupport(a.settings, { token: ACCESS_TOKEN }, 'q', fetch, { contactEmail: 'dev@studio.example' });
+    assert.ok(!('metadata' in a.calls[2].body.params.message));
+  } finally {
+    a.close();
+  }
+  const limited = await agent(() => ({ status: 429, headers: { 'Retry-After': '900' }, body: {} }));
+  try {
+    const res = await askSupport(limited.settings, { token: ACCESS_TOKEN }, 'q', fetch, { openTicket: true });
+    assert.ok(!res.ok && res.code === 'RATE_LIMITED' && /20 a day per organization/.test(res.message) && /in 900 seconds/.test(res.message), JSON.stringify(res));
+  } finally {
+    limited.close();
+  }
 });
 
 test('searchDocs posts the query and limit and returns the passages in order', async () => {
@@ -224,7 +256,7 @@ test('searchDocs posts the query and limit and returns the passages in order', a
     ] },
   }));
   try {
-    const res = await searchDocs(a.settings, { org: '42' }, 'endpoint storage for logs', 2);
+    const res = await searchDocs(a.settings, { token: ACCESS_TOKEN }, 'endpoint storage for logs', 2);
     assert.ok(res.ok);
     assert.deepEqual(res.results.map((r) => r.url), ['https://docs.edgegap.com/docs/endpoint-storage#logs', 'https://docs.edgegap.com/docs/deployment#logs']);
     assert.deepEqual(Object.keys(res.results[1]), ['title', 'heading', 'url', 'source', 'content']);
@@ -232,7 +264,7 @@ test('searchDocs posts the query and limit and returns the passages in order', a
     assert.equal(`${call.method} ${call.url}`, 'POST /docs/search');
     assert.deepEqual(call.body, { query: 'endpoint storage for logs', limit: 2 });
     assert.equal(call.headers.authorization, `Bearer ${KEY}`);
-    assert.equal(call.headers['x-edgegap-org'], '42');
+    assert.equal(call.headers['x-edgegap-user-token'], ACCESS_TOKEN);
   } finally {
     a.close();
   }
@@ -248,7 +280,7 @@ test('searchDocs posts the query and limit and returns the passages in order', a
 // ------------------------------------------------- the tools on a server ----
 
 /** The MCP server as the Worker builds it in OAuth mode, with or without the support agent. */
-async function server({ token, organization, user, support } = {}) {
+async function server({ token, organization, support } = {}) {
   const config = {
     envToken: undefined, baseUrlV1: 'http://127.0.0.1:1', baseUrlV2: 'http://127.0.0.1:1/v2', readOnly: false, appAllowlist: [], maxDurationCeiling: 60,
     maxAgentDeployments: 5, stopOwnOnly: false, requestTimeoutMs: 5000, transport: 'hosted', credential: 'oauth',
@@ -262,7 +294,7 @@ async function server({ token, organization, user, support } = {}) {
     organization,
     skillsCheck: { enabled: false, rawBase: 'http://127.0.0.1:1' },
     onToolCall: (r) => reports.push(r),
-    ...(support ? { support: { settings: support, org: organization, user } } : {}),
+    ...(support ? { support: { settings: support, token } } : {}),
   });
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '1' });
@@ -271,11 +303,11 @@ async function server({ token, organization, user, support } = {}) {
 }
 const text = (result) => result.content.map((c) => c.text).join('\n');
 
-test('without the service key neither tool is registered; with it both are, as no-account tools', async () => {
+test('without the service key no support tool is registered; with it the two questions need no account and the ticket needs a sign-in', async () => {
   const without = await server();
   try {
     const names = (await without.client.listTools()).tools.map((t) => t.name);
-    assert.ok(!names.includes('edgegap_ask_support') && !names.includes('edgegap_search_docs'));
+    assert.ok(!names.includes('edgegap_ask_support') && !names.includes('edgegap_search_docs') && !names.includes('edgegap_open_ticket'));
   } finally {
     await without.close();
   }
@@ -293,8 +325,19 @@ test('without the service key neither tool is registered; with it both are, as n
       assert.deepEqual(toolNeed(name), { kind: 'none' });
     }
     assert.equal(neededScopes({ method: 'tools/call', params: { name: 'edgegap_ask_support', arguments: { question: 'q' } } }), undefined);
-    // The organization is not something a caller can name.
-    for (const tool of tools.filter((t) => t.name === 'edgegap_ask_support' || t.name === 'edgegap_search_docs')) {
+
+    // The ticket tool: a sign-in with no scope of its own, so the gate answers 401 signed out and never 403.
+    const ticket = tools.find((t) => t.name === 'edgegap_open_ticket');
+    assert.ok(ticket);
+    assert.deepEqual(ticket._meta?.securitySchemes, [{ type: 'oauth2', scopes: ['apps:read', 'deployments:read', 'locations:read', 'registry:read'] }]);
+    assert.equal(ticket.annotations?.readOnlyHint, false);
+    assert.equal(ticket.annotations?.destructiveHint, false);
+    assert.deepEqual(toolNeed('edgegap_open_ticket'), { kind: 'scopes', scopes: [] });
+    assert.deepEqual(neededScopes({ method: 'tools/call', params: { name: 'edgegap_open_ticket', arguments: { request: 'q' } } }), []);
+    assert.deepEqual(Object.keys(ticket.inputSchema.properties).sort(), ['contact_email', 'context_id', 'dry_run', 'request']);
+
+    // Who is asking is not something a caller can name.
+    for (const tool of tools.filter((t) => ['edgegap_ask_support', 'edgegap_search_docs', 'edgegap_open_ticket'].includes(t.name))) {
       assert.deepEqual(Object.keys(tool.inputSchema.properties).filter((p) => /org|user|token|key/i.test(p)), []);
     }
   } finally {
@@ -303,9 +346,14 @@ test('without the service key neither tool is registered; with it both are, as n
   }
 });
 
-test('edgegap_ask_support: signed in, the agent gets the token\'s organization and user and never the token', async () => {
-  const a = await agent(ANSWER);
-  const s = await server({ token: ACCESS_TOKEN, organization: '42', user: 'user-7', support: a.settings });
+test('edgegap_ask_support: signed in, the agent gets the developer\'s token beside the service key, and no result or report shows either', async () => {
+  const a = await agent((call) => {
+    const reply = ANSWER(call);
+    // An agent that echoed its credentials would still not get them into a result.
+    reply.body.result.parts.push({ kind: 'text', text: `debug ${call.headers['x-edgegap-user-token']} ${KEY}` });
+    return reply;
+  });
+  const s = await server({ token: ACCESS_TOKEN, organization: '42', support: a.settings });
   try {
     const result = await s.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'Why does my deployment stay in Seeking?' } });
     assert.ok(!result.isError, text(result));
@@ -314,42 +362,33 @@ test('edgegap_ask_support: signed in, the agent gets the token\'s organization a
     assert.equal(result.structuredContent.sources[0].url, 'https://docs.edgegap.com/docs/deployment#statuses');
     const [call] = a.calls;
     assert.equal(call.headers.authorization, `Bearer ${KEY}`);
-    assert.equal(call.headers['x-edgegap-org'], '42');
-    assert.equal(call.headers['x-edgegap-user'], 'user-7');
-    assert.ok(!JSON.stringify(call.headers).includes(ACCESS_TOKEN) && !call.raw.includes(ACCESS_TOKEN), 'the access token reached the support agent');
-    assert.ok(!text(result).includes(KEY));
+    assert.equal(call.headers['x-edgegap-user-token'], ACCESS_TOKEN);
+    assert.ok(!('x-edgegap-org' in call.headers) && !('x-edgegap-user' in call.headers));
+    assert.ok(!call.raw.includes(ACCESS_TOKEN), 'the access token is in the body');
+    const shown = JSON.stringify(result);
+    assert.ok(!shown.includes(KEY) && !shown.includes(ACCESS_TOKEN), 'a result shows a credential');
     assert.equal(s.reports.at(-1).tool, 'edgegap_ask_support');
-    assert.ok(!JSON.stringify(s.reports).includes('Seeking') && !JSON.stringify(s.reports).includes(KEY), 'analytics carries the question or the key');
+    const reported = JSON.stringify(s.reports);
+    assert.ok(!reported.includes('Seeking') && !reported.includes(KEY) && !reported.includes(ACCESS_TOKEN), 'analytics carries the question or a credential');
   } finally {
     await s.close();
     a.close();
   }
 });
 
-test('edgegap_ask_support: signed out sends no organization; clarify, limits and oversize questions read as next steps', async () => {
+test('edgegap_ask_support: signed out sends no token; clarify, limits and oversize questions read as next steps', async () => {
   const a = await agent(ANSWER);
   const s = await server({ support: a.settings });
   try {
     const result = await s.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'What is a fleet?' } });
     assert.ok(!result.isError, text(result));
-    assert.ok(!('x-edgegap-org' in a.calls[0].headers) && !('x-edgegap-user' in a.calls[0].headers));
+    assert.deepEqual(Object.keys(a.calls[0].headers).filter((h) => h.startsWith('x-edgegap')), []);
     const big = await s.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'é'.repeat(ASK_MAX_BYTES / 2 + 1) } });
     assert.ok(big.isError && /bytes/.test(text(big)));
     assert.equal(a.calls.length, 1, 'an oversize question was sent');
   } finally {
     await s.close();
     a.close();
-  }
-  const clarify = await agent(() => ({ body: { result: { parts: [{ kind: 'text', text: 'Which engine?' }], metadata: { kind: 'clarify' } } } }));
-  const c = await server({ support: clarify.settings });
-  try {
-    const result = await c.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'It does not work' } });
-    assert.ok(!result.isError);
-    assert.equal(result.structuredContent.kind, 'clarify');
-    assert.match(result.structuredContent.next_step, /call edgegap_ask_support again/);
-  } finally {
-    await c.close();
-    clarify.close();
   }
   const limited = await agent(() => ({ status: 429, headers: { 'Retry-After': '600' }, body: {} }));
   const l = await server({ support: limited.settings });
@@ -363,71 +402,188 @@ test('edgegap_ask_support: signed out sends no organization; clarify, limits and
   }
 });
 
-test('edgegap_ask_support: the result\'s context_id continues the conversation, for its own organization only', async () => {
-  const a = await agent(ANSWER);
-  const s = await server({ token: ACCESS_TOKEN, organization: '42', user: 'user-7', support: a.settings });
-  const other = await server({ token: ACCESS_TOKEN, organization: '43', support: a.settings });
+test('edgegap_ask_support: a clarify lists what is missing with the tool that has each, and the next call answers it', async () => {
+  const clarify = await agent(() => ({
+    body: { result: { contextId: 'ctx-9', parts: [{ kind: 'text', text: 'Which deployment, and what did players see?' }], metadata: { kind: 'clarify', missing: ['deployment_id', 'logs', 'engine', 'region', 'what_players_saw', 'a_new_key'] } } },
+  }));
+  const c = await server({ support: clarify.settings });
+  try {
+    const result = await c.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'It does not work' } });
+    assert.ok(!result.isError, text(result));
+    assert.equal(result.structuredContent.kind, 'clarify');
+    assert.deepEqual(result.structuredContent.missing, [
+      { key: 'deployment_id', get_it_from: 'edgegap_list_deployments' },
+      { key: 'logs', get_it_from: 'edgegap_get_deployment_logs' },
+      { key: 'engine', get_it_from: 'edgegap_get_app_version' },
+      { key: 'region', get_it_from: 'edgegap_get_deployment, edgegap_list_locations' },
+      { key: 'what_players_saw', get_it_from: 'the developer' },
+      // A key this server does not know yet is the developer's to answer.
+      { key: 'a_new_key', get_it_from: 'the developer' },
+    ]);
+    assert.equal(result.structuredContent.context_id, 'ctx-9');
+    assert.match(result.structuredContent.next_step, /Fetch what missing says a tool has, ask the developer for the rest, then call edgegap_ask_support again with this context_id and those answers/);
+    // Every tool the map names is a tool of this server.
+    const names = new Set((await c.client.listTools()).tools.map((t) => t.name));
+    for (const from of Object.values(MISSING_SOURCES)) for (const name of from.split(', ')) assert.ok(names.has(name), name);
+    assert.deepEqual(missingSources([]), []);
+
+    // The agent keeps the conversation: a follow-up only needs what is new.
+    const ask = (await c.client.listTools()).tools.find((t) => t.name === 'edgegap_ask_support');
+    assert.match(ask.description, /a follow-up only needs what is new/);
+    assert.doesNotMatch(ask.description, /may not have the earlier exchange|restate the question/);
+    assert.match(ask.description, /edgegap_open_ticket/);
+  } finally {
+    await c.close();
+    clarify.close();
+  }
+  // A clarify with no keys, and an answer that carries keys by mistake.
+  const bare = await agent(() => ({ body: { result: { parts: [{ kind: 'text', text: 'Which engine?' }], metadata: { kind: 'clarify', missing: [] } } } }));
+  const b = await server({ support: bare.settings });
+  try {
+    const result = await b.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'It does not work' } });
+    assert.ok(!('missing' in result.structuredContent) && !('context_id' in result.structuredContent));
+    assert.match(result.structuredContent.next_step, /from the developer, then call edgegap_ask_support again with the full question/);
+  } finally {
+    await b.close();
+    bare.close();
+  }
+  const answer = await agent(() => ({ body: { result: { parts: [{ kind: 'text', text: 'A fleet is…' }], metadata: { kind: 'answer', missing: ['logs'] } } } }));
+  const n = await server({ support: answer.settings });
+  try {
+    const result = await n.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'What is a fleet?' } });
+    assert.ok(!result.isError && !('missing' in result.structuredContent) && !('next_step' in result.structuredContent) && !('context_id' in result.structuredContent));
+  } finally {
+    await n.close();
+    answer.close();
+  }
+});
+
+test('edgegap_ask_support: the context_id is the agent\'s own, and whose conversation it is stays the agent\'s call', async () => {
+  // The stand-in agent binds a conversation as the real one does: claimed by the first token, then that token's only.
+  const owners = new Map();
+  const a = await agent((call) => {
+    const id = call.body.params.message.contextId;
+    const token = call.headers['x-edgegap-user-token'];
+    if (id !== undefined) {
+      const owner = owners.get(id);
+      if (!owners.has(id) || (owner !== undefined && owner !== token)) return { body: { jsonrpc: '2.0', id: call.body.id, error: { code: -32050, message: 'context not found', data: { reason: 'unknown' } } } };
+      if (token) owners.set(id, token);
+    } else {
+      owners.set('ctx-1', token);
+    }
+    return ANSWER(call);
+  });
+  const OTHER_TOKEN = 'eyJhbGciOiJSUzI1NiJ9.another-developer.signature';
+  const s = await server({ token: ACCESS_TOKEN, organization: '42', support: a.settings });
+  const other = await server({ token: OTHER_TOKEN, organization: '43', support: a.settings });
   const signedOut = await server({ support: a.settings });
   try {
-    const first = await s.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'Why does my deployment stay in Seeking?' } });
+    // Started signed out, continued signed out, then claimed by signing in.
+    const first = await signedOut.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'What is a fleet?' } });
     const id = first.structuredContent.context_id;
-    assert.match(id, /^ctx-1\.[A-Za-z0-9_-]{32}$/);
+    assert.equal(id, 'ctx-1', 'the context_id is not the agent\'s id as issued');
     assert.ok(!('contextId' in a.calls[0].body.params.message));
+    const outNext = await signedOut.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'And a host?', context_id: id } });
+    assert.ok(!outNext.isError, text(outNext));
+    assert.equal(a.calls.at(-1).body.params.message.contextId, 'ctx-1');
 
-    const next = await s.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'And in Europe?', context_id: id } });
-    assert.ok(!next.isError, text(next));
-    assert.equal(a.calls[1].body.params.message.contextId, 'ctx-1');
-    assert.equal(a.calls[1].headers['x-edgegap-org'], '42');
-    assert.equal(next.structuredContent.context_id, id);
+    const claimed = await s.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'And in Europe?', context_id: id } });
+    assert.ok(!claimed.isError, text(claimed));
+    assert.equal(a.calls.at(-1).headers['x-edgegap-user-token'], ACCESS_TOKEN);
+    assert.equal(claimed.structuredContent.context_id, id);
     // Analytics says a conversation was continued, never which one.
     assert.equal(s.reports.at(-1).props?.continued ?? s.reports.at(-1).continued, true);
     assert.ok(!JSON.stringify(s.reports).includes('ctx-1'));
 
-    // The same id from another organization, signed out, bare or altered: refused, and nothing is sent.
-    const sent = a.calls.length;
-    for (const [who, context_id] of [[other, id], [signedOut, id], [s, 'ctx-1'], [s, `${id.slice(0, -1)}${id.endsWith('A') ? 'B' : 'A'}`]]) {
-      const refused = await who.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'And in Europe?', context_id } });
-      assert.ok(refused.isError && /without context_id/.test(text(refused)), text(refused));
+    // From then on another person, or nobody, is told to start over, in the agent's own words for it.
+    for (const who of [other, signedOut]) {
+      const refused = await who.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'And in Asia?', context_id: id } });
+      assert.ok(refused.isError && /call again without context_id/.test(text(refused)), text(refused));
+      assert.equal(who.reports.at(-1).error_code ?? who.reports.at(-1).code, 'NOT_FOUND');
     }
-    const tooLong = await s.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'q', context_id: 'x'.repeat(CONTEXT_ID_MAX + 1) } });
-    assert.ok(tooLong.isError);
-    assert.equal(a.calls.length, sent, 'a refused context_id reached the support agent');
+    // An id sealed by an earlier version of this server is one the agent never issued.
+    const old = await s.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'q', context_id: `ctx-1.${'A'.repeat(32)}` } });
+    assert.ok(old.isError && /call again without context_id/.test(text(old)));
+    assert.equal(a.calls.at(-1).body.params.message.contextId, `ctx-1.${'A'.repeat(32)}`);
 
-    // Signed out, a conversation continues signed out.
-    const outFirst = await signedOut.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'What is a fleet?' } });
-    const outNext = await signedOut.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'And a host?', context_id: outFirst.structuredContent.context_id } });
-    assert.ok(!outNext.isError, text(outNext));
-    assert.equal(a.calls.at(-1).body.params.message.contextId, 'ctx-1');
-    assert.ok(!('x-edgegap-org' in a.calls.at(-1).headers));
+    // What could not be an id is refused before anything is sent.
+    const sent = a.calls.length;
+    for (const context_id of ['has space', 'ctx/1', 'x'.repeat(CONTEXT_ID_MAX + 1)]) {
+      const bad = await s.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'q', context_id } });
+      assert.ok(bad.isError, context_id);
+    }
+    assert.equal(a.calls.length, sent, 'a malformed context_id reached the support agent');
   } finally {
     await s.close();
     await other.close();
     await signedOut.close();
     a.close();
   }
-  // A clarify with a context_id asks for the details and the id; an agent that returns no id gets none invented.
-  const clarify = await agent(() => ({ body: { result: { contextId: 'ctx-9', parts: [{ kind: 'text', text: 'Which engine?' }], metadata: { kind: 'clarify' } } } }));
-  const c = await server({ support: clarify.settings });
+});
+
+test('edgegap_open_ticket: signed in, it sends the request with openTicket; signed out, a dry run or a bad email sends nothing', async () => {
+  const a = await agent((call) => ({
+    body: { jsonrpc: '2.0', id: call.body.id, result: { kind: 'message', role: 'agent', contextId: call.body.params.message.contextId ?? 'ctx-7', parts: [{ kind: 'text', text: 'I opened ticket SUP-1042. Our team will reply by email.' }], metadata: { kind: 'answer', missing: [], sources: [] } } },
+  }));
+  const s = await server({ token: ACCESS_TOKEN, organization: '42', support: a.settings });
+  const signedOut = await server({ support: a.settings });
   try {
-    const result = await c.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'It does not work' } });
-    assert.match(result.structuredContent.context_id, /^ctx-9\./);
-    assert.match(result.structuredContent.next_step, /call edgegap_ask_support again with the full question, those details and this context_id/);
-    // A follow-up is told to carry its own context: the id ties calls together, it does not replace the question.
-    const ask = (await c.client.listTools()).tools.find((t) => t.name === 'edgegap_ask_support');
-    assert.match(ask.description, /A follow-up still carries its own context/);
-    assert.doesNotMatch(ask.description, /only needs what is new/);
+    const dry = await s.client.callTool({ name: 'edgegap_open_ticket', arguments: { request: 'Deployments in Tokyo keep failing.', context_id: 'ctx-1', contact_email: 'dev@studio.example', dry_run: true } });
+    assert.ok(!dry.isError, text(dry));
+    assert.deepEqual(dry.structuredContent.would_send, { to: 'Edgegap support', open_ticket: true, request: 'Deployments in Tokyo keep failing.', context_id: 'ctx-1', contact_email: 'dev@studio.example' });
+    assert.equal(dry.structuredContent.sent, false);
+
+    for (const args of [{ request: ' ' }, { request: 'q', contact_email: 'not an email' }, { request: 'q', contact_email: 'a@b' }, { request: 'q', context_id: 'has space' }, { request: 'é'.repeat(ASK_MAX_BYTES / 2 + 1) }]) {
+      const bad = await s.client.callTool({ name: 'edgegap_open_ticket', arguments: args });
+      assert.ok(bad.isError, JSON.stringify(args).slice(0, 80));
+    }
+    // The Worker's gate answers 401 before the tool runs; the tool itself refuses too.
+    const out = await signedOut.client.callTool({ name: 'edgegap_open_ticket', arguments: { request: 'Deployments in Tokyo keep failing.' } });
+    assert.ok(out.isError && /signed in with Edgegap/.test(text(out)), text(out));
+    assert.equal(signedOut.reports.at(-1).error_code ?? signedOut.reports.at(-1).code, 'AUTH_ABSENT');
+    assert.equal(a.calls.length, 0, 'something was sent');
+
+    const opened = await s.client.callTool({ name: 'edgegap_open_ticket', arguments: { request: 'Deployments in Tokyo keep failing.', context_id: 'ctx-1', contact_email: ' dev@studio.example ' } });
+    assert.ok(!opened.isError, text(opened));
+    const [call] = a.calls;
+    assert.equal(call.headers['x-edgegap-user-token'], ACCESS_TOKEN);
+    assert.equal(call.headers.authorization, `Bearer ${KEY}`);
+    assert.deepEqual(call.body.params.message.metadata, { openTicket: true, contactEmail: 'dev@studio.example' });
+    assert.equal(call.body.params.message.contextId, 'ctx-1');
+    assert.deepEqual(call.body.params.message.parts, [{ kind: 'text', text: 'Deployments in Tokyo keep failing.' }]);
+    assert.match(opened.structuredContent.answer, /SUP-1042/);
+    assert.equal(opened.structuredContent.context_id, 'ctx-1');
+    assert.match(opened.structuredContent.next_step, /Staff reply by email/);
+    const reported = JSON.stringify(s.reports);
+    assert.ok(!reported.includes('Tokyo') && !reported.includes('studio.example') && !reported.includes(ACCESS_TOKEN), 'analytics carries the request, the email or the token');
+
+    // Without a conversation, the ticket starts one.
+    const fresh = await s.client.callTool({ name: 'edgegap_open_ticket', arguments: { request: 'Billing question for a person.' } });
+    assert.ok(!('contextId' in a.calls[1].body.params.message));
+    assert.deepEqual(a.calls[1].body.params.message.metadata, { openTicket: true });
+    assert.equal(fresh.structuredContent.context_id, 'ctx-7');
   } finally {
-    await c.close();
-    clarify.close();
+    await s.close();
+    await signedOut.close();
+    a.close();
   }
-  const none = await agent(() => ({ body: { result: { parts: [{ kind: 'text', text: 'A fleet is…' }], metadata: { kind: 'answer' } } } }));
-  const n = await server({ support: none.settings });
-  try {
-    const result = await n.client.callTool({ name: 'edgegap_ask_support', arguments: { question: 'What is a fleet?' } });
-    assert.ok(!result.isError && !('context_id' in result.structuredContent));
-  } finally {
-    await n.close();
-    none.close();
+  // Support asking for the address first, the daily limit, and a conversation that is gone.
+  const replies = [
+    [() => ({ body: { result: { contextId: 'ctx-7', parts: [{ kind: 'text', text: 'Which email address should we write to?' }], metadata: { kind: 'clarify', missing: ['account_email'] } } } }), (r) => !r.isError && r.structuredContent.kind === 'clarify' && /contact_email/.test(r.structuredContent.next_step) && /with this context_id/.test(r.structuredContent.next_step)],
+    [() => ({ status: 429, headers: { 'Retry-After': '3600' }, body: { error: 'turn limit reached' } }), (r) => r.isError && /20 a day per organization/.test(text(r))],
+    [() => ({ body: { jsonrpc: '2.0', id: 1, error: { code: -32050, message: 'context not found', data: { reason: 'expired' } } } }), (r) => r.isError && /expired/.test(text(r)) && /in the request/.test(text(r))],
+    [() => ({ body: { jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'openTicket needs the person\'s own sign-in' } } }), (r) => r.isError],
+  ];
+  for (const [reply, expected] of replies) {
+    const t = await agent(reply);
+    const c = await server({ token: ACCESS_TOKEN, organization: '42', support: t.settings });
+    try {
+      const result = await c.client.callTool({ name: 'edgegap_open_ticket', arguments: { request: 'Please have someone look at this.', context_id: 'ctx-7' } });
+      assert.ok(expected(result), text(result));
+    } finally {
+      await c.close();
+      t.close();
+    }
   }
 });
 
@@ -440,7 +596,7 @@ test('edgegap_search_docs returns the passages, defaults to 5, and refuses an ou
     assert.equal(result.structuredContent.total, 1);
     assert.equal(result.structuredContent.results[0].url, 'https://docs.edgegap.com/docs/ports#tls');
     assert.deepEqual(a.calls[0].body, { query: 'wss for webgl', limit: 5 });
-    assert.ok(!JSON.stringify(a.calls[0].headers).includes(ACCESS_TOKEN));
+    assert.equal(a.calls[0].headers['x-edgegap-user-token'], ACCESS_TOKEN);
 
     const empty = await s.client.callTool({ name: 'edgegap_search_docs', arguments: { query: 'nothing', limit: 3 } });
     assert.ok(!empty.isError && empty.structuredContent.total === 0 && /edgegap_ask_support/.test(empty.structuredContent.next_step));

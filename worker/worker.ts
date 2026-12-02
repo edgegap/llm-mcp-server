@@ -246,9 +246,10 @@ async function oauthMode(
       hidden: oauthHiddenTool,
       securitySchemes,
       organization: decision.claims?.org,
-      // The support agent is told the organization and user the verified token
-      // names, never the token itself and never anything a tool argument says.
-      ...(support ? { support: { settings: support, org: decision.claims?.org, user: decision.claims?.sub } } : {}),
+      // The support agent learns who is asking from the access token this
+      // request was verified with, sent as received beside the service key;
+      // never from a header this server writes or anything a tool argument says.
+      ...(support ? { support: { settings: support, token: decision.claims ? decision.token : undefined } } : {}),
     },
     allowedOriginHostnames: '*',
   });

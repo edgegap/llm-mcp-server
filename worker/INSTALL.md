@@ -161,10 +161,11 @@ key (the agent's `A2A_SERVICE_KEY`), which is a secret:
 npx wrangler secret put SUPPORT_AGENT_KEY --config worker/wrangler.jsonc
 ```
 
-Without it `edgegap_search_docs` and `edgegap_ask_support` are not registered,
-and nothing else changes. The key is this Worker's own credential to the
-support agent. It is not a customer credential, and the developer's access
-token is never sent to the support agent.
+Without it `edgegap_search_docs`, `edgegap_ask_support` and `edgegap_open_ticket`
+are not registered, and nothing else changes. The key is this Worker's own
+credential to the support agent, not a customer credential. When the developer
+is signed in, their access token is sent beside it in `X-Edgegap-User-Token`,
+for the support agent to verify who is asking; signed out, no token is sent.
 
 PostHog's intent capture is off: it adds `context`, `conversation_id` and
 `llm_model` parameters to every tool, changing their schemas, and records text

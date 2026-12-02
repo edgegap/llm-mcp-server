@@ -204,7 +204,7 @@ The local server runs on your machine with an API token instead of a sign-in. Le
 }
 ```
 
-Needs Node 18+. Pin a version in production (`@edgegap/mcp@0.22.1`) rather than floating on latest. Registered in the official MCP registry as `com.edgegap/mcp` (earlier versions are under `dev.edgegap/mcp`).
+Needs Node 18+. Pin a version in production (`@edgegap/mcp@0.23.0`) rather than floating on latest. Registered in the official MCP registry as `com.edgegap/mcp` (earlier versions are under `dev.edgegap/mcp`).
 
 Generate (and view) your API tokens in [Dashboard - User Settings / Tokens](https://app.edgegap.com/user-settings?tab=tokens).
 
@@ -346,12 +346,13 @@ Your agent picks the right tool from your request. You don't need to name them, 
 
 ### Docs and Support (Hosted Server)
 
-On `mcp.edgegap.com`, two more tools reach Edgegap's support agent. They need no sign-in; signed in, the support agent also draws on what it knows about your organization.
+On `mcp.edgegap.com`, three more tools reach Edgegap's support agent. Searching the docs and asking a question need no sign-in; signed in, the support agent also draws on what it knows about your organization. Opening a ticket needs a sign-in.
 
 | Tool | What it does |
 | --- | --- |
 | `edgegap_search_docs` | Searches the Edgegap documentation and returns the matching passages, each with its page title, section heading and a link to that section. |
-| `edgegap_ask_support` | Asks Edgegap's support agent a question and returns its answer with the documentation pages it relied on. It answers and does not act. Every question carries its own context; the result's `context_id`, passed back on a follow-up, ties the calls to one conversation. |
+| `edgegap_ask_support` | Asks Edgegap's support agent a question and returns its answer with the documentation pages the answer links to. It answers and does not act. The result's `context_id`, passed back, continues the conversation: support has the earlier exchange, so a follow-up only needs what is new. When it needs more, it lists what is missing and the tool that usually has each. |
+| `edgegap_open_ticket` ● | Asks Edgegap support to open a ticket so its staff look at a problem, or adds to the ticket of a conversation that has one. Needs a sign-in. Staff reply by email. |
 
 ### Logs and Files (Endpoint Storage)
 
@@ -490,7 +491,7 @@ In OAuth mode the Worker:
 - answers a tool the token's scopes don't cover with 403 `insufficient_scope` and the scopes to ask for (step-up), and lists only the tools whose API routes accept OAuth tokens, each with `_meta.securitySchemes`. The relay tools are not listed yet, and `edgegap_get_registry_credentials` answers the dashboard steps instead of credentials;
 - explains the API's refusals by their error code: reconnect the server, ask an owner or admin for more access, not available through sign-in, or retry shortly;
 - serves its [MCP Server Card](https://github.com/modelcontextprotocol/ext-server-card) at `/mcp/server-card` (`application/mcp-server-card+json`), the same card at `/.well-known/mcp.json` and `/.well-known/mcp/server-card.json`, and an AI Catalog naming it at `/.well-known/ai-catalog.json`. All are public, with CORS, an hour of caching and an ETag;
-- with `SUPPORT_AGENT_URL` set, redirects `/.well-known/agent-card.json` to the support agent's A2A agent card, and with the `SUPPORT_AGENT_KEY` secret too, registers `edgegap_search_docs` and `edgegap_ask_support`. Those call the support agent with that service key and the organization and user of the verified token (`X-Edgegap-Org`, `X-Edgegap-User`); the developer's access token is never sent there.
+- with `SUPPORT_AGENT_URL` set, redirects `/.well-known/agent-card.json` to the support agent's A2A agent card, and with the `SUPPORT_AGENT_KEY` secret too, registers `edgegap_search_docs`, `edgegap_ask_support` and `edgegap_open_ticket`. Those call the support agent with that service key and, when the developer is signed in, their access token in `X-Edgegap-User-Token`, which the support agent verifies to learn the organization and the person. Signed out, no token is sent.
 
 Deploys are manual: nothing deploys a Worker from CI. From a checkout of the commit to release, logged in with `npx wrangler login`:
 
