@@ -201,11 +201,13 @@ const TOOL_SCOPES: Record<string, ToolRule> = {
   edgegap_delete_pull_profile: ['storage:write'],
 
   // Edgegap's support agent (src/support.ts), registered only when the Worker
-  // holds its service key. Neither calls the Edgegap API or sends the access
-  // token anywhere, so neither needs a scope: signed out they read product
-  // knowledge, signed in the token's organization is named to the agent.
+  // holds its service key. None calls the Edgegap API, so none needs a scope:
+  // signed out the first two read product knowledge, and signed in the agent
+  // is shown the access token to learn the organization and the person.
   edgegap_search_docs: null,
   edgegap_ask_support: null,
+  // A ticket is opened for a person, so it needs a sign-in, with no scope of its own.
+  edgegap_open_ticket: [],
 
   // The relay tools stay hidden: the relay routes authorize through the
   // relay profile and take no OAuth token yet.

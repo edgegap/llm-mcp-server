@@ -2,6 +2,19 @@
 
 Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `mcp.edgegap.com`. Dates are npm publish dates. Versions merged but never published (0.5.8, 0.6.0, 0.8.0) shipped as part of the next release. Older entries are summarised from the commit history.
 
+## 0.23.0
+
+Hosted server (`mcp.edgegap.com`) only, following the support agent's new contract of 2026-12-02.
+
+- The support tools now tell the support agent who is asking with the developer's own access token, sent in `X-Edgegap-User-Token` beside the service key and verified by the support agent against `auth.edgegap.com`. `X-Edgegap-Org` and `X-Edgegap-User` are no longer sent (the support agent ignores them, so since its 2026-12-02 deploy a signed-in question was answered as signed out). Signed out, no token is sent. The token is never in a request body, a log or a result.
+- New tool `edgegap_open_ticket`: asks Edgegap support to open a ticket for its staff, or to add to the ticket of a conversation that has one (`request`, optional `context_id`, `contact_email` and `dry_run`). It needs a sign-in. `edgegap_ask_support` never opens a ticket.
+- `edgegap_ask_support` conversations have memory: with a `context_id`, support has the earlier exchange (its last 12 turns), so a follow-up only needs what is new, and after a "clarify" the next call is read as the answer to its questions. The description and next steps say so, replacing 0.22.1's "restate the question".
+- The `context_id` is now the support agent's own id, with no seal from this server: the support agent decides whose conversation it is. A conversation started signed out can be continued after signing in, and from then on belongs to that person and organization.
+- A `context_id` the support agent does not have for the caller (error `-32050`) reads as "start over without context_id", saying when it expired after 30 idle days. A `context_id` returned before 2026-12-02 gets that answer.
+- A "clarify" result has `missing`: what support needs, each with the tool that usually has it (`edgegap_list_deployments`, `edgegap_get_deployment`, `edgegap_get_deployment_logs`, `edgegap_get_app_version`, `edgegap_list_locations`) or "the developer".
+- Signed in, a 401 from the support agent now reads as "sign in again" and a 403 as a sign-in with no organization, instead of a problem on Edgegap's side.
+- No change to the local server's tools or instructions.
+
 ## 0.22.1
 
 - `edgegap_ask_support`: the description and the "clarify" next step no longer say a follow-up with a `context_id` only needs what is new. A follow-up restates the question and quotes the part of the earlier answer it is about; the `context_id` ties the calls to one conversation.

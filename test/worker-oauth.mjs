@@ -69,7 +69,7 @@ const upstream = http.createServer((req, res) => {
       supportCalls.push({ url: req.url, headers: req.headers, raw });
       if (req.headers.authorization !== `Bearer ${SUPPORT_KEY}`) return send(401, {});
       if (req.url === '/docs/search') return send(200, { results: [{ title: 'Ports', heading: 'TLS', url: 'https://docs.edgegap.com/docs/ports#tls', source: 'docs', content: 'TLS upgrade' }] });
-      return send(200, { jsonrpc: '2.0', id: JSON.parse(raw).id, result: { kind: 'message', role: 'agent', messageId: 'run', parts: [{ kind: 'text', text: `answer for org ${req.headers['x-edgegap-org'] ?? 'none'}` }], metadata: { kind: 'answer', sources: [] } } });
+      return send(200, { jsonrpc: '2.0', id: JSON.parse(raw).id, result: { kind: 'message', role: 'agent', messageId: 'run', contextId: 'ctx-worker', parts: [{ kind: 'text', text: `answer for org ${req.headers['x-edgegap-user-token'] ? orgOf(`Bearer ${req.headers['x-edgegap-user-token']}`) : 'none'}${JSON.parse(raw).params.message.metadata?.openTicket ? ', ticket requested' : ''}` }], metadata: { kind: 'answer', missing: [], sources: [] } } });
     }
     const org = orgOf(req.headers.authorization ?? '');
     apiCalls.push({ url: req.url, auth: req.headers.authorization, org });
@@ -192,7 +192,7 @@ try {
   check('initialize: 200 signed out, OAuth instructions', init.status === 200 && /signs in with Edgegap/.test(init.json?.result?.instructions ?? ''), `${init.status}`);
   const list = await w.post('tools/list', {});
   const names = (list.json?.result?.tools ?? []).map((t) => t.name);
-  check('tools/list: 200 signed out, 42 tools, every relay tool hidden', list.status === 200 && names.length === 42 && names.includes('edgegap_ask_support') && names.includes('edgegap_search_docs') && names.includes('edgegap_deploy') && names.includes('edgegap_get_registry_credentials') && !names.some((n) => n.includes('relay')), `${list.status} ${names.length}`);
+  check('tools/list: 200 signed out, 43 tools, every relay tool hidden', list.status === 200 && names.length === 43 && names.includes('edgegap_open_ticket') && names.includes('edgegap_ask_support') && names.includes('edgegap_search_docs') && names.includes('edgegap_deploy') && names.includes('edgegap_get_registry_credentials') && !names.some((n) => n.includes('relay')), `${list.status} ${names.length}`);
   const schemes = Object.fromEntries((list.json?.result?.tools ?? []).map((t) => [t.name, JSON.stringify(t._meta?.securitySchemes)]));
   check('tools/list: every tool declares _meta.securitySchemes', Object.values(schemes).every((x) => x !== undefined) && schemes.edgegap_generate_dockerfile === '[{"type":"noauth"}]' && schemes.edgegap_create_app === '[{"type":"oauth2","scopes":["apps:read","apps:write","deployments:read","locations:read","registry:read"]}]', `${schemes.edgegap_generate_dockerfile} ${schemes.edgegap_create_app}`);
   const dockerfile = await w.post('tools/call', { name: 'edgegap_generate_dockerfile', arguments: { engine: 'godot', server_binary: 'server.x86_64' } });
@@ -200,16 +200,24 @@ try {
 
   console.log('\nsupport agent tools');
   const askOut = await w.post('tools/call', { name: 'edgegap_ask_support', arguments: { question: 'What is a fleet?' } });
-  check('edgegap_ask_support signed out: answered, no organization sent', askOut.status === 200 && !askOut.json?.result?.isError && /answer for org none/.test(toolText(askOut)), `${askOut.status} ${toolText(askOut).slice(0, 200)}`);
+  check('edgegap_ask_support signed out: answered, no token sent', askOut.status === 200 && !askOut.json?.result?.isError && /answer for org none/.test(toolText(askOut)), `${askOut.status} ${toolText(askOut).slice(0, 200)}`);
   const askIn = await w.post('tools/call', { name: 'edgegap_ask_support', arguments: { question: 'Why Seeking?' } }, bearer(tokenA));
   check('edgegap_ask_support signed in: the token\'s organization', askIn.status === 200 && toolText(askIn).includes(`answer for org ${ORG_A}`), toolText(askIn).slice(0, 200));
   const searchIn = await w.post('tools/call', { name: 'edgegap_search_docs', arguments: { query: 'wss', limit: 3 } }, bearer(tokenB));
   check('edgegap_search_docs: the passages', searchIn.status === 200 && searchIn.json?.result?.structuredContent?.results?.[0]?.url === 'https://docs.edgegap.com/docs/ports#tls', toolText(searchIn).slice(0, 200));
-  const sentA = supportCalls.find((c) => c.url === '/a2a' && c.headers['x-edgegap-org'] === ORG_A);
+  const sentOut = supportCalls[0];
+  const sentA = supportCalls.find((c) => c.url === '/a2a' && c.headers['x-edgegap-user-token'] === tokenA);
   const sentB = supportCalls.find((c) => c.url === '/docs/search');
-  check('  the agent got the service key, X-Edgegap-Org and X-Edgegap-User from the verified token', supportCalls.length === 3 && supportCalls.every((c) => c.headers.authorization === `Bearer ${SUPPORT_KEY}`) && sentA?.headers['x-edgegap-user'] === USER_A && sentB?.headers['x-edgegap-org'] === ORG_B && sentB?.headers['x-edgegap-user'] === USER_B, JSON.stringify(supportCalls.map((c) => [c.url, c.headers['x-edgegap-org'], c.headers['x-edgegap-user']])));
-  check('  the developer\'s access token never reached the agent', !supportCalls.some((c) => JSON.stringify(c.headers).includes(tokenA) || JSON.stringify(c.headers).includes(tokenB) || c.raw.includes(tokenA) || c.raw.includes(tokenB)));
-  check('  no result shows the service key', ![askOut, askIn, searchIn].some((r) => JSON.stringify(r.json).includes(SUPPORT_KEY)));
+  check('  the agent got the service key, and the access token of each signed-in call as received', supportCalls.length === 3 && supportCalls.every((c) => c.headers.authorization === `Bearer ${SUPPORT_KEY}`) && !!sentA && sentB?.headers['x-edgegap-user-token'] === tokenB && !('x-edgegap-user-token' in sentOut.headers), JSON.stringify(supportCalls.map((c) => [c.url, 'x-edgegap-user-token' in c.headers])));
+  check('  no header names the organization or the user, and the token is never in a body', !supportCalls.some((c) => 'x-edgegap-org' in c.headers || 'x-edgegap-user' in c.headers || c.raw.includes(tokenA) || c.raw.includes(tokenB)));
+  check('  no result shows the service key or a token', ![askOut, askIn, searchIn].some((r) => [SUPPORT_KEY, tokenA, tokenB].some((v) => JSON.stringify(r.json).includes(v))));
+  const follow = await w.post('tools/call', { name: 'edgegap_ask_support', arguments: { question: 'And then?', context_id: askIn.json?.result?.structuredContent?.context_id } }, bearer(tokenA));
+  check('  the context_id is the agent\'s own and goes back as issued', askIn.json?.result?.structuredContent?.context_id === 'ctx-worker' && follow.status === 200 && JSON.parse(supportCalls.at(-1).raw).params.message.contextId === 'ctx-worker', toolText(follow).slice(0, 200));
+  const ticketOut = await w.post('tools/call', { name: 'edgegap_open_ticket', arguments: { request: 'Please have someone look at this.' } });
+  check('edgegap_open_ticket signed out: 401 with a sign-in challenge, nothing sent', ticketOut.status === 401 && /Bearer/.test(ticketOut.headers.get('www-authenticate') ?? '') && supportCalls.length === 4, `${ticketOut.status} ${supportCalls.length}`);
+  const ticketIn = await w.post('tools/call', { name: 'edgegap_open_ticket', arguments: { request: 'Please have someone look at this.', context_id: 'ctx-worker' } }, bearer(tokenA));
+  const ticketCall = JSON.parse(supportCalls.at(-1).raw).params.message;
+  check('edgegap_open_ticket signed in: the token, openTicket and the conversation', ticketIn.status === 200 && !ticketIn.json?.result?.isError && toolText(ticketIn).includes(`answer for org ${ORG_A}, ticket requested`) && supportCalls.length === 5 && supportCalls.at(-1).headers['x-edgegap-user-token'] === tokenA && ticketCall.metadata?.openTicket === true && ticketCall.contextId === 'ctx-worker', `${ticketIn.status} ${toolText(ticketIn).slice(0, 200)}`);
 
   console.log('\n401 and 403 shapes');
   const signedOut = await w.post('tools/call', { name: 'edgegap_list_apps', arguments: {} });
@@ -240,7 +248,7 @@ try {
     w.post(method, { ...params, _meta: envelope }, { 'MCP-Protocol-Version': MODERN, 'Mcp-Method': method, ...(name ? { 'Mcp-Name': name } : {}), ...headers });
   const modernList = await modern('tools/list', {});
   const modernNames = (modernList.json?.result?.tools ?? []).map((t) => t.name);
-  check('tools/list signed out: 200, the same 42 tools', modernList.status === 200 && modernNames.length === 42 && !modernNames.some((n) => n.includes('relay')), `${modernList.status} ${JSON.stringify(modernList.json).slice(0, 300)}`);
+  check('tools/list signed out: 200, the same 43 tools', modernList.status === 200 && modernNames.length === 43 && !modernNames.some((n) => n.includes('relay')), `${modernList.status} ${JSON.stringify(modernList.json).slice(0, 300)}`);
   check('  tools/list results are cached privately, if at all', modernList.json?.result?.cacheScope === 'private', JSON.stringify(modernList.json?.result && Object.fromEntries(Object.entries(modernList.json.result).filter(([k]) => k !== 'tools'))));
   const modernSignedOut = await modern('tools/call', { name: 'edgegap_list_apps', arguments: {} }, 'edgegap_list_apps');
   check('an account tool signed out: 401 missing_token with the sign-in scopes', modernSignedOut.status === 401 && modernSignedOut.json?.error === 'missing_token' && modernSignedOut.headers.get('www-authenticate') === `Bearer scope="apps:read deployments:read locations:read registry:read", resource_metadata="${METADATA_URL}"`, modernSignedOut.headers.get('www-authenticate'));

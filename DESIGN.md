@@ -123,34 +123,53 @@ Reported by Syed Anas Mohiuddin, September 2026.
 
 ## The support agent
 
-On the hosted server, `edgegap_search_docs` and `edgegap_ask_support` call Edgegap's support agent
-(`src/support.ts`): `POST /docs/search`, and `POST /a2a` with the A2A protocol's `message/send`.
+On the hosted server, `edgegap_search_docs`, `edgegap_ask_support` and `edgegap_open_ticket` call
+Edgegap's support agent (`src/support.ts`): `POST /docs/search`, and `POST /a2a` with the A2A
+protocol's `message/send`.
 
-This is the one place the hosted server holds a credential of its own: `SUPPORT_AGENT_KEY`, the
-service key the support agent admits it with. It is not an Edgegap API credential and gives no access
-to any account. What the support agent is told about the caller:
+The hosted server holds one credential of its own here: `SUPPORT_AGENT_KEY`, the service key the
+support agent admits it with. It is not an Edgegap API credential and gives no access to any account.
+What the support agent is told about the caller:
 
-- **Never the developer's token.** An access token issued for `mcp.edgegap.com` is for this server
-  alone; forwarding it would be token passthrough, and the support agent refuses it anyway.
-- **The organization and user of the token this server verified**, as `X-Edgegap-Org` and
-  `X-Edgegap-User`. They come from the token's claims and from nowhere else: no tool argument names
-  an organization, so a call can only reach its own organization's memory.
-- **Signed out, neither.** The support agent then answers from product knowledge alone.
+- **Signed in, the developer's own access token**, in `X-Edgegap-User-Token` beside the service
+  key: the token the request to this server carried, as received, after this server verified it. The
+  support agent checks its signature, issuer and expiry against `auth.edgegap.com` itself and takes
+  the organization and the person from it. It accepts a token made out to this server only beside the
+  service key, only to learn who is asking, and calls nothing with it. This is the one place the
+  hosted server sends the access token anywhere but the Edgegap API. It is deliberate: a header this
+  server wrote (`X-Edgegap-Org`, `X-Edgegap-User`, used until 0.22.1) made the service key enough to
+  speak for any organization; with the token, the service key alone speaks for none.
+- **Nothing else.** No header and no tool argument names an organization or a person, so a call can
+  only reach the memory of the organization whose member made it.
+- **Signed out, no token.** The support agent then answers from product knowledge alone.
 
-The question itself is sent, and the support agent keeps it with the organization it came from; the
-tool description says so, and tells the agent to leave secrets out. Analytics records that the tool
-was called, how the answer was classified and how many sources it had, never the question or the answer.
+The token goes in a header and never in a body, is never logged, and is removed from any result that
+would echo it, like the service key. The question itself is sent, and the support agent keeps the
+conversation, with the organization it came from when signed in; its staff can read it. The tool
+description says so, and tells the agent to leave secrets out. Analytics records that the tool was
+called, how the answer was classified, how many sources and missing keys it had, never the question,
+the answer, the conversation's id or an email address.
 
-**Follow-ups.** The support agent answers with the A2A `contextId` of the conversation, and a
-message that carries one continues it. This server keeps no state, so the caller holds the id between
-calls and passes it back as `context_id`. That makes it a tool argument, and an argument must not
-widen what a call can reach: the id is handed out as `<contextId>.<seal>`, where the seal is an
-HMAC-SHA-256 over the organization of the verified token (empty when signed out) and the contextId,
-keyed with the service key. A `context_id` without this server's seal for the caller's organization
-is refused before anything is sent, so a conversation can only be continued by the organization that
-started it, whatever the support agent does with an id from elsewhere. The seal is truncated and
-one-way; it does not reveal the service key. Rotating the service key ends open conversations, which
-then start again without a `context_id`.
+**Conversations.** The support agent issues the A2A `contextId` of a conversation and keeps its last
+turns; a message that carries the id continues it. This server keeps no state, so the caller holds
+the id between calls and passes it back as `context_id`, exactly as the support agent issued it.
+Whose conversation it is stays the support agent's decision: it binds a conversation to the
+organization and person of the first token that continues it, forward only, and answers anyone else
+(another person, another organization, or nobody once it is bound) with `-32050`, context not found,
+the same answer as for an id it never issued. This server adds no check of its own (until 0.22.1 it
+sealed the id to the caller's organization, which also stopped a conversation started signed out from
+being continued after signing in). It only refuses, before sending, a value that could not be an id.
+On `-32050` the tools say the conversation is gone, or expired after 30 idle days, and to start over
+without a `context_id`.
+
+**Clarifications.** A `clarify` answer lists what it needs as keys (`metadata.missing`). The tool
+returns each with where it usually comes from, a tool of this server or the developer
+(`MISSING_SOURCES`), so the calling agent fetches what it can before asking the person.
+
+**Tickets.** `edgegap_open_ticket` is the same call with `metadata.openTicket: true`, and the only
+one that sends it: a question never opens a ticket. It needs a sign-in (the gate answers 401 signed
+out) and no scope, since it calls no Edgegap API route. It is not read-only, and takes `dry_run`.
+`contact_email` is sent as `metadata.contactEmail` and only says where support writes.
 
 The local server and the Docker image have no service key and do not register these tools.
 
