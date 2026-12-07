@@ -49,10 +49,10 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260911.1",
     "@modelcontextprotocol/server": "^2.3.1",
-    "@posthog/mcp": "1.6.1",
+    "@posthog/mcp": "1.11.0",
     "@types/node": "^26.6.5",
     "agents": "^0.34.0",
-    "posthog-node": "6.0.5",
+    "posthog-node": "6.4.2",
     "typescript": "^7.0.2",
     "wrangler": "^4.151.0"
   },
