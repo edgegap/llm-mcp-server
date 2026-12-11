@@ -155,7 +155,6 @@ const TOOL_SCOPES: Record<string, ToolRule> = {
   edgegap_update_skills: null,
   edgegap_generate_dockerfile: null,
   edgegap_validate_server_config: null,
-  edgegap_build_matchmaker_config: { scopes: ['apps:read'], when: (args) => args.verify_version !== false },
 
   edgegap_list_apps: ['apps:read'],
   edgegap_list_app_versions: ['apps:read'],
@@ -199,6 +198,36 @@ const TOOL_SCOPES: Record<string, ToolRule> = {
   edgegap_create_pull_profile: ['storage:write'],
   edgegap_link_pull_profile: ['storage:write'],
   edgegap_delete_pull_profile: ['storage:write'],
+
+  edgegap_list_matchmakers: ['matchmaker:read'],
+  edgegap_get_matchmaker: ['matchmaker:read'],
+  edgegap_list_matchmaker_templates: ['matchmaker:read'],
+  edgegap_list_matchmaker_locations: ['matchmaker:read'],
+  edgegap_get_matchmaker_openapi: ['matchmaker:read'],
+  edgegap_create_matchmaker: ['matchmaker:write'],
+  edgegap_update_matchmaker: ['matchmaker:write'],
+  edgegap_start_matchmaker: ['matchmaker:write'],
+  edgegap_stop_matchmaker: ['matchmaker:write'],
+  edgegap_restart_matchmaker: ['matchmaker:write'],
+  edgegap_delete_matchmaker: ['matchmaker:write'],
+  edgegap_regenerate_matchmaker_tokens: ['matchmaker:write'],
+  // The API hands out the URL and tokens only with the write scope.
+  edgegap_get_matchmaker_access: ['matchmaker:write'],
+
+  edgegap_list_server_browsers: ['server_browser:read'],
+  edgegap_get_server_browser: ['server_browser:read'],
+  edgegap_list_server_browser_templates: ['server_browser:read'],
+  edgegap_list_server_browser_locations: ['server_browser:read'],
+  edgegap_get_server_browser_openapi: ['server_browser:read'],
+  edgegap_create_server_browser: ['server_browser:write'],
+  edgegap_update_server_browser: ['server_browser:write'],
+  edgegap_start_server_browser: ['server_browser:write'],
+  edgegap_stop_server_browser: ['server_browser:write'],
+  edgegap_restart_server_browser: ['server_browser:write'],
+  edgegap_delete_server_browser: ['server_browser:write'],
+  edgegap_regenerate_server_browser_tokens: ['server_browser:write'],
+  // The API hands out the URL and tokens only with the write scope.
+  edgegap_get_server_browser_access: ['server_browser:write'],
 
   // Edgegap's support agent (src/support.ts), registered only when the Worker
   // holds its service key. None calls the Edgegap API, so none needs a scope:

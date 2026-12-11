@@ -1,4 +1,4 @@
-// Exercises the pre-deploy, relay and matchmaker tools against a local mock of
+// Exercises the pre-deploy, relay and managed-service tools against a local mock of
 // the Edgegap API (EDGEGAP_BASE_URL), so no real network calls are made.
 import http from 'node:http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -30,6 +30,56 @@ const REGISTRY_IMAGES = {
   'team/nested-server': { data: [{ tag: 'n-1', last_push_at: '2026-09-30 12:00:00+00:00', artifact: { image_hash: 'sha256:def', size_mb: 100 } }], count: 1, pagination: { number: 1, has_next: false } },
   'big-server': { data: [{ tag: 'b-1', last_push_at: '2026-09-30 12:00:00+00:00', artifact: { size_mb: 1 } }], count: 40, pagination: { number: 1, next_page_number: 2, has_next: true } },
 };
+// Managed services (v3): one mock for both services. MM_ID is stopped,
+// RUNNING_ID is running; anything else is unknown.
+const MM_ID = '6fabea90-c203-42ef-973c-e6850d05d8f4';
+const RUNNING_ID = '98735a9a-f242-46f1-a9a6-4d8f3224a0cc';
+const DISCARD = { category: 'impact', path: null, code: 'runtime_state_discarded', message: 'Tickets will be discarded.' };
+function managedRoute(method, url, body, send) {
+  const m = url.pathname.match(/^\/v3\/managed-services\/(matchmaking|server-browser)(\/.*)$/);
+  if (!m) return false;
+  const [, service, rest] = m;
+  const dry = url.searchParams.get('dry_run') === 'true';
+  const instance = (id, status) => ({ id, name: 'casual', description: '', status, desired_state: status === 'running' ? 'running' : 'stopped', tier: 'free', location: null, service_version: '3.3.3', config: { profiles: {} } });
+  const notFound = (id) => send(404, { code: 'not_found', message: `Instance '${id}' was not found.` });
+  const known = (id) => id === MM_ID || id === RUNNING_ID;
+  if (method === 'GET' && rest === '/instances') {
+    if (url.searchParams.get('search') === 'none') return send(200, { data: [], pagination: { page: 1, limit: 10, total_items: 0, total_pages: 0 } }), true;
+    const page = Number(url.searchParams.get('page') ?? 1);
+    return send(200, { data: [instance(MM_ID, 'stopped')], pagination: { page, limit: 10, total_items: 12, total_pages: 2 } }), true;
+  }
+  if (method === 'POST' && rest === '/instances') {
+    const b = JSON.parse(body);
+    if (b.name === 'taken') return send(409, { code: 'name_conflict', message: 'An instance named taken already exists.', details: null }), true;
+    if ('many' in b.config) return send(422, { code: 'validation_failed', message: 'The request failed validation (40 issues).', errors: Array.from({ length: 40 }, (_, i) => ({ location: 'body', path: `config.profiles.p${i}`, code: 'invalid_config', message: 'Field required' })) }), true;
+    if ('bad' in b.config) return send(422, { code: 'validation_failed', message: 'The request failed validation (1 issue).', errors: [{ location: 'body', path: 'config.profiles', code: 'invalid_config', message: 'Field required' }] }), true;
+    if (dry) return send(200, { dry_run: true, transition: 'create', warnings: [] }), true;
+    return send(201, { ...instance(MM_ID, 'stopped'), warnings: [] }), true;
+  }
+  if (method === 'GET' && rest === '/templates') return send(200, { data: [{ id: 'simple', title: 'Simple', description: 'One team of 2.' }] }), true;
+  if (method === 'GET' && rest === '/templates/simple') return send(200, { id: 'simple', service_version: '3.3.3', config: { profiles: {} }, placeholders: [{ path: 'profiles.p.application.name', description: 'App name.' }] }), true;
+  if (method === 'GET' && rest.startsWith('/templates/')) return send(404, { code: 'not_found', message: 'No such template.' }), true;
+  if (method === 'GET' && rest === '/locations') return send(200, { data: [{ id: 'chicago', city: 'Chicago', country: 'United States', continent: 'North America' }] }), true;
+  const im = rest.match(/^\/instances\/([^/]+)(\/[a-z-]+)?$/);
+  if (!im) return send(404, { code: 'not_found', message: 'No operation has this path.' }), true;
+  const [, id, action = ''] = im;
+  if (!known(id)) return notFound(id), true;
+  const running = id === RUNNING_ID;
+  const refuse = () => send(409, { code: 'invalid_state_transition', message: `Instance 'casual' is '${running ? 'running' : 'stopped'}'.`, details: { field: 'status', current_value: running ? 'running' : 'stopped', accepted_values: [running ? 'stopped' : 'running'] } });
+  switch (`${method} ${action}`) {
+    case 'GET ': return send(200, instance(id, running ? 'running' : 'stopped')), true;
+    case 'GET /access':
+      return send(200, service === 'matchmaking' ? { name: 'casual', url: null, token: 'mm-token' } : { name: 'casual', url: null, client_token: 'sb-client', server_token: 'sb-server' }), true;
+    case 'GET /openapi': return running ? (send(200, { openapi: '3.1.0', paths: { '/tickets': {} } }), true) : (refuse(), true);
+    case 'PATCH ': return running ? (refuse(), true) : (send(200, dry ? { dry_run: true, transition: 'none', warnings: [] } : { ...instance(id, 'stopped'), ...JSON.parse(body || '{}'), warnings: [] }), true);
+    case 'DELETE ': return running ? (refuse(), true) : (dry ? send(200, { dry_run: true, transition: 'delete', warnings: [] }) : send(204), true);
+    case 'POST /start': return running ? (refuse(), true) : (send(dry ? 200 : 202, dry ? { dry_run: true, transition: 'start', warnings: [] } : instance(id, 'starting')), true);
+    case 'POST /stop': return !running ? (refuse(), true) : (send(dry ? 200 : 202, dry ? { dry_run: true, transition: 'stop', warnings: [DISCARD] } : instance(id, 'stopping')), true);
+    case 'POST /restart': return !running ? (refuse(), true) : (send(dry ? 200 : 202, dry ? { dry_run: true, transition: 'restart', warnings: [DISCARD] } : instance(id, 'restarting')), true);
+    case 'POST /regenerate-tokens': return running ? (refuse(), true) : (send(200, dry ? { dry_run: true, transition: 'none', warnings: [] } : { name: 'casual', regenerated: ['token'], regenerated_at: '2026-12-11T00:00:00Z' }), true);
+    default: return send(404, { code: 'not_found', message: 'No operation has this path.' }), true;
+  }
+}
 const mock = http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => (body += c));
@@ -41,6 +91,7 @@ const mock = http.createServer((req, res) => {
     };
     const { pathname } = new URL(req.url, 'http://x');
     const route = `${req.method} ${pathname}`;
+    if (managedRoute(req.method, new URL(req.url, 'http://x'), body, send)) return;
     const tagsRoute = route.match(/^GET \/v1\/container-registry\/images\/(.+)\/tags$/);
     if (tagsRoute) {
       const image = tagsRoute[1];
@@ -502,43 +553,85 @@ check('get returns the session', r.session_id === 'abc123-S' && r.ready === true
 res = await c.callTool({ name: 'edgegap_delete_relay_session', arguments: { session_id: 'abc123-S' } });
 check('delete succeeds on 204', !res.isError && calls.some((x) => x.method === 'DELETE' && x.url === '/v1/relays/sessions/abc123-S'));
 
-// ----------------------------------------------------------- matchmaker ----
-console.log('\nmatchmaker');
-const mm = { profile_name: 'casual-2v2', application: 'my-game', version: 'build-42', team_count: 2, min_team_size: 2, max_team_size: 2 };
-r = json(await c.callTool({ name: 'edgegap_build_matchmaker_config', arguments: { ...mm, max_latency_ms: 150, expansions: [{ after_seconds: 20, max_latency_ms: 250 }] } }));
-const prof = r.config?.profiles?.['casual-2v2'];
-check('builds a profile pointing at the version', prof?.application?.name === 'my-game' && prof.application.version === 'build-42');
-check('player_count rule', prof?.rules.initial.match_size.type === 'player_count' && prof.rules.initial.match_size.attributes.team_count === 2);
-check('latency rule and expansion', prof?.rules.initial.beacons.attributes.max_latency === 150 && prof.rules.expansions['20'].beacons.max_latency === 250);
-check('ticket expiration defaults to 30s', prof?.ticket_expiration_period === '30s', prof?.ticket_expiration_period);
-check('30s expiration raises no caution', !(r.cautions ?? []).some((s) => /is short/.test(s)), JSON.stringify(r.cautions));
-r = json(await c.callTool({ name: 'edgegap_build_matchmaker_config', arguments: { ...mm, min_team_size: 2, verify_version: false, expansions: [{ after_seconds: 30, min_team_size: 1 }] } }));
-check('expansion at or after the expiration is flagged', (r.cautions ?? []).some((s) => /never applies/.test(s)), JSON.stringify(r.cautions));
-r = json(await c.callTool({ name: 'edgegap_build_matchmaker_config', arguments: { ...mm, verify_version: false, ticket_expiration: '10s' } }));
-check('expiration under 20s is flagged as short', (r.cautions ?? []).some((s) => /is short/.test(s)), JSON.stringify(r.cautions));
-res = await c.callTool({ name: 'edgegap_build_matchmaker_config', arguments: { ...mm, version: 'nope' } });
-check('missing version is reported', res.isError && /not found/.test(text(res)));
-res = await c.callTool({ name: 'edgegap_build_matchmaker_config', arguments: { ...mm, version: 'no-ports' } });
-check('version without ports is reported', res.isError && /no ports/.test(text(res)));
-res = await c.callTool({ name: 'edgegap_build_matchmaker_config', arguments: { ...mm, application: 'ghost-game' } });
-check('missing application is reported', res.isError && /does not exist/.test(text(res)));
-res = await c.callTool({ name: 'edgegap_build_matchmaker_config', arguments: { ...mm, min_team_size: 3, verify_version: false } });
-check('min > max team size is reported', res.isError && /greater than max_team_size/.test(text(res)));
+// ----------------------------------------------------- managed services ----
+console.log('\nmanaged services');
+const sentSince = (n) => calls.slice(n).map((x) => `${x.method} ${x.url}`);
+let n = calls.length;
+r = json(await c.callTool({ name: 'edgegap_list_matchmakers', arguments: { status: ['running', 'error'], search: 'casual' } }));
+check('list: filters sent as the API takes them', sentSince(n)[0] === 'GET /v3/managed-services/matchmaking/instances?status=running%2Cerror&search=casual', sentSince(n)[0]);
+check('list: a short page says how to get the next one', r.instances?.length === 1 && r.total === 12 && /page: 2/.test(r.next_step ?? ''), JSON.stringify(r).slice(0, 200));
+r = json(await c.callTool({ name: 'edgegap_list_server_browsers', arguments: { search: 'none' } }));
+check('list: nothing found is an empty state, not an error', r.status === 'empty' && /edgegap_create_server_browser/.test(r.next_step));
+res = await c.callTool({ name: 'edgegap_get_matchmaker', arguments: { id: '00000000-0000-0000-0000-000000000000' } });
+check('get: an unknown ID names the list tool', res.isError && /edgegap_list_matchmakers/.test(text(res)), text(res));
+r = json(await c.callTool({ name: 'edgegap_list_matchmaker_templates', arguments: {} }));
+check('templates: listed', r.templates?.[0]?.id === 'simple');
+r = json(await c.callTool({ name: 'edgegap_list_matchmaker_templates', arguments: { template_id: 'simple' } }));
+check('templates: one, with its placeholders', r.placeholders?.length === 1 && r.service_version === '3.3.3');
 
-r = json(await c.callTool({ name: 'edgegap_build_matchmaker_config', arguments: { ...mm, allowed_cors_origins: ['https://mygame.example.com', 'http://localhost:8080'] } }));
-check('allowed_cors_origins lands in the config', JSON.stringify(r.config?.allowed_cors_origins) === JSON.stringify(['https://mygame.example.com', 'http://localhost:8080']));
-check('allowed origins are repeated in next_steps', r.next_steps?.some((s) => s.includes('http://localhost:8080')));
-r = json(await c.callTool({ name: 'edgegap_build_matchmaker_config', arguments: mm }));
-{
-  const steps = r.next_steps?.join(' ') ?? '';
-  const ticketStep = r.next_steps?.find((s) => s.includes('POST {api_url}/tickets')) ?? '';
-  check('next_steps: poll GET /tickets/{id} after POST /tickets, not /memberships', /GET \{api_url\}\/tickets\/\{id\}/.test(ticketStep) && !/memberships/.test(ticketStep), ticketStep);
-  check('next_steps: ticket statuses and assignment fields', /SEARCHING/.test(ticketStep) && /HOST_ASSIGNED/.test(ticketStep) && /assignment\.fqdn/.test(ticketStep) && /assignment\.ports\.gameport\.external/.test(ticketStep));
-  check('next_steps: groups named as the party alternative', /POST \{api_url\}\/groups/.test(steps));
-}
-check('no origins: key left out, WebGL reminder in next_steps', r.config?.allowed_cors_origins === undefined && r.next_steps?.some((s) => /WebGL/.test(s) && /allowed_cors_origins/.test(s)));
-res = await c.callTool({ name: 'edgegap_build_matchmaker_config', arguments: { ...mm, allowed_cors_origins: ['https://mygame.example.com/play/'] } });
-check('an origin with a path is refused', res.isError && /not an origin/.test(text(res)));
+res = await c.callTool({ name: 'edgegap_list_server_browser_templates', arguments: { template_id: 'nope' } });
+check('templates: an unknown ID names the list call', res.isError && /without template_id/.test(text(res)), text(res));
+r = json(await c.callTool({ name: 'edgegap_list_server_browser_templates', arguments: {} }));
+check('server browser templates: from the server browser path', r.templates?.[0]?.id === 'simple' && calls.at(-1).url === '/v3/managed-services/server-browser/templates');
+r = json(await c.callTool({ name: 'edgegap_list_matchmaker_locations', arguments: {} }));
+check('matchmaker locations: listed', r.locations?.[0]?.id === 'chicago' && calls.at(-1).url === '/v3/managed-services/matchmaking/locations');
+r = json(await c.callTool({ name: 'edgegap_list_server_browser_locations', arguments: {} }));
+check('server browser locations: listed', r.locations?.[0]?.id === 'chicago' && calls.at(-1).url === '/v3/managed-services/server-browser/locations');
+r = json(await c.callTool({ name: 'edgegap_get_server_browser', arguments: { id: RUNNING_ID } }));
+check('server browser get: the instance', r.id === RUNNING_ID && r.status === 'running' && calls.at(-1).url === `/v3/managed-services/server-browser/instances/${RUNNING_ID}`);
+r = json(await c.callTool({ name: 'edgegap_get_matchmaker_openapi', arguments: { id: RUNNING_ID } }));
+check('matchmaker openapi: the running instance\'s document', r.openapi === '3.1.0' && calls.at(-1).url.endsWith('/matchmaking/instances/' + RUNNING_ID + '/openapi'));
+res = await c.callTool({ name: 'edgegap_get_server_browser_openapi', arguments: { id: MM_ID } });
+check('server browser openapi on a stopped instance: the state hint', res.isError && /Stop it first|transition/.test(text(res)) && calls.at(-1).url.endsWith('/server-browser/instances/' + MM_ID + '/openapi'), text(res));
+
+const create = { name: 'casual', config: { profiles: {} }, service_version: '3.3.3', tier: 'free' };
+n = calls.length;
+r = json(await c.callTool({ name: 'edgegap_create_matchmaker', arguments: { ...create, dry_run: true } }));
+check('create dry_run: the API checks it, nothing else is sent', sentSince(n).join() === 'POST /v3/managed-services/matchmaking/instances?dry_run=true', sentSince(n).join());
+check('create dry_run: request, transition, changed false', r.dry_run === true && r.changed === false && r.transition === 'create' && r.requests?.[0]?.path.endsWith('?dry_run=true'));
+n = calls.length;
+r = json(await c.callTool({ name: 'edgegap_create_matchmaker', arguments: create }));
+check('create: free tier sends location null and an empty description', calls[n].body.location === null && calls[n].body.description === '' && calls[n].url === '/v3/managed-services/matchmaking/instances');
+check('create: next step is to start it', /edgegap_start_matchmaker/.test(r.next_step));
+await c.callTool({ name: 'edgegap_create_matchmaker', arguments: { ...create, tier: 'hobbyist', location: 'chicago', dry_run: true } });
+check('create: a location ID is sent as an object', JSON.stringify(calls.at(-1).body.location) === '{"id":"chicago"}');
+res = await c.callTool({ name: 'edgegap_create_matchmaker', arguments: { ...create, config: { bad: 1 } } });
+check('create: validation issues are listed, with a fix-and-retry hint', res.isError && /config\.profiles/.test(text(res)) && /dry_run checks a fix/.test(text(res)), text(res));
+res = await c.callTool({ name: 'edgegap_create_matchmaker', arguments: { ...create, config: { many: 1 } } });
+check('create: a long issue list is kept well past 600 characters', res.isError && /config\.profiles\.p20/.test(text(res)), text(res).slice(0, 200));
+res = await c.callTool({ name: 'edgegap_create_server_browser', arguments: { ...create, name: 'taken' } });
+check('create: a taken name says to pick another', res.isError && /already has this name/.test(text(res)), text(res));
+
+res = await c.callTool({ name: 'edgegap_update_matchmaker', arguments: { id: RUNNING_ID, name: 'x' } });
+check('update while running: the state hint, with the accepted states', res.isError && /accepted_values/.test(text(res)) && /Stop it first/.test(text(res)), text(res));
+n = calls.length;
+await c.callTool({ name: 'edgegap_update_matchmaker', arguments: { id: MM_ID, tier: 'free', location: null } });
+check('update: sends only the fields given, location null clears it', JSON.stringify(calls[n].body) === '{"tier":"free","location":null}', JSON.stringify(calls[n].body));
+
+n = calls.length;
+r = json(await c.callTool({ name: 'edgegap_start_matchmaker', arguments: { id: MM_ID } }));
+check('start: sent without dry_run, next step polls the instance', sentSince(n).join() === `POST /v3/managed-services/matchmaking/instances/${MM_ID}/start` && r.result === 'starting' && /edgegap_get_matchmaker until status is running/.test(r.next_step), sentSince(n).join());
+n = calls.length;
+r = json(await c.callTool({ name: 'edgegap_stop_matchmaker', arguments: { id: RUNNING_ID } }));
+check('stop without confirm: only the API check is sent', sentSince(n).join() === `POST /v3/managed-services/matchmaking/instances/${RUNNING_ID}/stop?dry_run=true`, sentSince(n).join());
+check('stop without confirm: a preview with the API warnings', r.status === 'confirmation_required' && r.transition === 'stop' && r.warnings?.[0]?.code === 'runtime_state_discarded');
+n = calls.length;
+r = json(await c.callTool({ name: 'edgegap_stop_matchmaker', arguments: { id: RUNNING_ID, confirm: true } }));
+check('stop with confirm: sent once, without dry_run', sentSince(n).join() === `POST /v3/managed-services/matchmaking/instances/${RUNNING_ID}/stop`, sentSince(n).join());
+n = calls.length;
+await c.callTool({ name: 'edgegap_restart_matchmaker', arguments: { id: RUNNING_ID, config: { profiles: { a: {} } }, confirm: true } });
+check('matchmaker restart sends the new configuration', JSON.stringify(calls.at(-1).body) === '{"config":{"profiles":{"a":{}}}}');
+await c.callTool({ name: 'edgegap_restart_server_browser', arguments: { id: RUNNING_ID, confirm: true } });
+check('server browser restart sends no body', calls.at(-1).body === undefined && calls.at(-1).url.endsWith('/restart'));
+n = calls.length;
+r = json(await c.callTool({ name: 'edgegap_delete_server_browser', arguments: { id: MM_ID, confirm: true } }));
+check('delete with confirm: 204 reads as deleted', r.result === 'deleted' && sentSince(n).at(-1) === `DELETE /v3/managed-services/server-browser/instances/${MM_ID}`);
+r = json(await c.callTool({ name: 'edgegap_regenerate_matchmaker_tokens', arguments: { id: MM_ID, confirm: true } }));
+check('regenerate: points at the access tool', r.regenerated_at && /edgegap_get_matchmaker_access/.test(r.next_step));
+r = json(await c.callTool({ name: 'edgegap_get_matchmaker_access', arguments: { id: MM_ID } }));
+check('matchmaker access: one token', r.token === 'mm-token' && calls.at(-1).url.endsWith('/matchmaking/instances/' + MM_ID + '/access'));
+r = json(await c.callTool({ name: 'edgegap_get_server_browser_access', arguments: { id: MM_ID } }));
+check('server browser access: both tokens', r.client_token === 'sb-client' && r.server_token === 'sb-server');
 
 // ------------------------------------------------- app versions (e2e feedback) ----
 console.log('\napp versions');
@@ -657,15 +750,28 @@ const names = (await ro.listTools()).tools.map((t) => t.name);
 for (const n of ['edgegap_get_registry_credentials', 'edgegap_create_relay_session', 'edgegap_authorize_relay_user', 'edgegap_delete_relay_session']) {
   check(`${n} hidden`, !names.includes(n));
 }
-for (const n of ['edgegap_generate_dockerfile', 'edgegap_validate_server_config', 'edgegap_list_registry_tags', 'edgegap_get_relay_session', 'edgegap_build_matchmaker_config']) {
+for (const n of ['edgegap_generate_dockerfile', 'edgegap_validate_server_config', 'edgegap_list_registry_tags', 'edgegap_get_relay_session', 'edgegap_list_matchmakers', 'edgegap_get_server_browser_openapi']) {
   check(`${n} available`, names.includes(n));
+}
+for (const n of ['edgegap_create_matchmaker', 'edgegap_get_matchmaker_access', 'edgegap_regenerate_server_browser_tokens']) {
+  check(`${n} hidden`, !names.includes(n));
 }
 await ro.close();
 
 // ------------------------------------------------------------ allowlist ----
 const al = await connect({ EDGEGAP_APP_ALLOWLIST: 'other-game' });
-res = await al.callTool({ name: 'edgegap_build_matchmaker_config', arguments: mm });
-check('matchmaker builder respects EDGEGAP_APP_ALLOWLIST', res.isError && /ALLOWLIST/.test(text(res)));
+{
+  const mmCreate = (app) => ({ name: 'casual', service_version: '3.3.3', tier: 'free', config: { profiles: { casual: { application: { name: app, version: 'v1' } } } } });
+  const before = calls.length;
+  res = await al.callTool({ name: 'edgegap_create_matchmaker', arguments: { ...mmCreate('my-game'), dry_run: true } });
+  check('matchmaker config naming an app outside EDGEGAP_APP_ALLOWLIST: refused, with its profile, nothing sent', res.isError && /ALLOWLIST/.test(text(res)) && /Profile "casual"/.test(text(res)) && calls.length === before, text(res));
+  res = await al.callTool({ name: 'edgegap_update_matchmaker', arguments: { id: MM_ID, config: mmCreate('my-game').config } });
+  check('matchmaker update with such a config: refused, nothing sent', res.isError && /ALLOWLIST/.test(text(res)) && calls.length === before);
+  res = await al.callTool({ name: 'edgegap_restart_matchmaker', arguments: { id: RUNNING_ID, config: mmCreate('my-game').config, confirm: true } });
+  check('matchmaker restart with such a config: refused', res.isError && /ALLOWLIST/.test(text(res)) && calls.length === before);
+  res = await al.callTool({ name: 'edgegap_create_matchmaker', arguments: { ...mmCreate('other-game'), dry_run: true } });
+  check('matchmaker config naming an allowed app: sent', !res.isError && calls.length === before + 1, text(res));
+}
 res = await al.callTool({ name: 'edgegap_create_app_version', arguments: { ...ver, ports: [{ port: 7777, protocol: 'UDP' }] } });
 check('create_app_version respects EDGEGAP_APP_ALLOWLIST', res.isError && /ALLOWLIST/.test(text(res)));
 res = await al.callTool({ name: 'edgegap_list_app_versions', arguments: { application: 'my-game' } });
@@ -1051,6 +1157,7 @@ post = calls.find((x) => x.method === 'POST');
 check('deploy with private_host_ids: POST /v2/private-fleets/deployments, IDs de-duplicated, guardrails kept', post?.url === '/v2/private-fleets/deployments' && JSON.stringify(post.body.private_host_ids) === JSON.stringify(['host-a', 'host-b']) && post.body.tags.includes('edgegap-mcp') && r.request_id === 'fleetdep0001', JSON.stringify(post));
 calls.length = 0;
 res = await acall('edgegap_deploy', { ...dep, version: 'crowded-1' });
+check('deploy 422 keeps the allocation hint (the managed-service hints are keyed on their own codes)', /could not allocate/.test(text(res)), text(res).slice(0, 300));
 check('deploy refused by the API (422): names the deployment it still created', res.isError && /leftover0001/.test(text(res)) && /edgegap_stop_deployment/.test(text(res)) && /Likely cause/.test(text(res)), text(res).slice(0, 300));
 check('...and not the healthy deploy of the same version made just before it', !/concurrent01/.test(text(res)), text(res).slice(0, 300));
 crowdedRefused = false;

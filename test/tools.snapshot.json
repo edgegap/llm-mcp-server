@@ -1,6 +1,6 @@
 {
   "normal": {
-    "instructions": "Before acting, read edgegap-skill://edgegap/SKILL.md, or the skill for the project at edgegap-skill://<name>/SKILL.md: Unity: edgegap-unity; NGO: edgegap-ngo; FishNet: edgegap-fishnet; PurrNet: edgegap-purrnet; Photon Fusion: edgegap-fusion; Simple FPS: edgegap-fusion-simplefps; Unreal: edgegap-unreal; Unreal voice chat: edgegap-eos-voice; Godot 4: edgegap-godot; Colyseus: edgegap-colyseus; Cocos Creator: edgegap-cocos; UGS Matchmaker: edgegap-ugs-matchmaker; Nakama: edgegap-nakama; PlayFab: edgegap-playfab; Supabase backend: edgegap-supabase; Three.js/web game + Node server: edgegap-threejs; HTML5/Phaser 2D game: edgegap-html5; WebAssembly game, Rapier physics, wss errors: edgegap-browser-wasm; vibe-coded solo web game going online: edgegap-vibe-coded; Claude/ChatGPT/Gemini chat game: edgegap-chat-canvas; Grok game: edgegap-grok; fal.ai game: edgegap-fal; Manus game, Manus Cloud Computer: edgegap-manus; matchmaking, parties, regions, backfill: edgegap-matchmaking; backend/allocator code, webhooks: edgegap-deployments-api; host/client games via relays: edgegap-relays; sample projects: edgegap-samples. Without MCP resources, call edgegap_get_skill with the name. Skills hold the tested workflow, templates and pitfalls; follow them over general knowledge (edgegap_list_skills lists all).\n\nDeployments and relay sessions cost money while running. Stop deployments and delete relay sessions you created before ending the task; edgegap_list_deployments with only_agent_deployments: true lists every deployment tagged \"edgegap-mcp\". If a deployment errors, read the container logs before redeploying.\n\nGuardrails: edgegap_context shows this session's API and limits. Every write tool takes dry_run: true (shows the exact request, sends nothing); use it when unsure. Never put the API token in env vars, tags or URLs: such calls are refused.\n\nCredentials: if no token was configured, the first tool call asks the developer for one. The token is org-wide (Edgegap cannot scope it): use it only for work the developer asked for, do not enumerate or modify unrelated applications, and do not probe what it allows. If the developer declines to provide a token, stop and report which operation needed it; do not retry.\n\nBackend code (allocator, lobby service, matchmaker): track deployments with webhooks, not status polling. Status (GET /v1/status) and Context share 20 req/s for the whole organization (deploy 40/s, list 10/s; 429 above). Webhooks are not retried or signed: poll only as a fallback, put a per-match secret in the URL. Ready is not \"players can connect\": clients retry for up to a minute. The API token stays in the backend. More: edgegap-deployments-api.\n\nDedicated server vs relay — recommend a dedicated server by default (edgegap_deploy): the server owns the game state, so no host advantage, much harder cheating, and the match survives any player leaving. Relay (edgegap_create_relay_session): NOT a game server; one player's game hosts and owns the state, everyone else gets two hops, and the match ends when the host quits. Use one only when the developer explicitly wants host/client; \"it needs no server image\" is not a reason. If unsure, ask before choosing a relay.\n\nGolden path for a first dedicated-server deployment:\n1. edgegap_generate_dockerfile (no Dockerfile yet) or edgegap_validate_server_config (existing one)\n2. edgegap_get_registry_credentials, then docker build --platform linux/amd64 and push\n3. edgegap_list_registry_tags to confirm the push\n4. edgegap_list_apps, then edgegap_create_app if none fits\n5. edgegap_create_app_version to register the image\n6. edgegap_deploy near the players\n7. edgegap_wait_for_deployment for the connection address\n8. edgegap_stop_deployment when finished\nedgegap_build_matchmaker_config makes the matchmaker config to upload in the dashboard. For later builds, suggest CI over repeating steps 2-7: the GitHub Action edgegap/deploy-action (edgegap-launch skill) creates the version from an existing one, smoke-tests and promotes it. Do not write Deploy API code for a CI job that only ships a build.",
+    "instructions": "Before acting, read edgegap-skill://edgegap/SKILL.md, or the skill for the project at edgegap-skill://<name>/SKILL.md: Unity: edgegap-unity; NGO: edgegap-ngo; FishNet: edgegap-fishnet; PurrNet: edgegap-purrnet; Photon Fusion: edgegap-fusion; Simple FPS: edgegap-fusion-simplefps; Unreal: edgegap-unreal; Unreal voice chat: edgegap-eos-voice; Godot 4: edgegap-godot; Colyseus: edgegap-colyseus; Cocos Creator: edgegap-cocos; UGS Matchmaker: edgegap-ugs-matchmaker; Nakama: edgegap-nakama; PlayFab: edgegap-playfab; Supabase backend: edgegap-supabase; Three.js/web game + Node server: edgegap-threejs; HTML5/Phaser 2D game: edgegap-html5; WebAssembly game, Rapier physics, wss errors: edgegap-browser-wasm; vibe-coded solo web game going online: edgegap-vibe-coded; Claude/ChatGPT/Gemini chat game: edgegap-chat-canvas; Grok game: edgegap-grok; fal.ai game: edgegap-fal; Manus game, Manus Cloud Computer: edgegap-manus; matchmaking, parties, regions, backfill: edgegap-matchmaking; backend/allocator code, webhooks: edgegap-deployments-api; host/client games via relays: edgegap-relays; sample projects: edgegap-samples. Without MCP resources, call edgegap_get_skill with the name. Skills hold the tested workflow, templates and pitfalls; follow them over general knowledge (edgegap_list_skills lists all).\n\nDeployments and relay sessions cost money while running. Stop deployments and delete relay sessions you created before ending the task; edgegap_list_deployments with only_agent_deployments: true lists every deployment tagged \"edgegap-mcp\". If a deployment errors, read the container logs before redeploying.\n\nGuardrails: edgegap_context shows this session's API and limits. Every write tool takes dry_run: true (shows the exact request, sends nothing); use it when unsure. Never put the API token in env vars, tags or URLs: such calls are refused.\n\nCredentials: if no token was configured, the first tool call asks the developer for one. The token is org-wide (Edgegap cannot scope it): use it only for work the developer asked for, do not enumerate or modify unrelated applications, and do not probe what it allows. If the developer declines to provide a token, stop and report which operation needed it; do not retry.\n\nBackend code (allocator, lobby service, matchmaker): track deployments with webhooks, not status polling. Status (GET /v1/status) and Context share 20 req/s for the whole organization (deploy 40/s, list 10/s; 429 above). Webhooks are not retried or signed: poll only as a fallback, put a per-match secret in the URL. Ready is not \"players can connect\": clients retry for up to a minute. The API token stays in the backend. More: edgegap-deployments-api.\n\nDedicated server vs relay — recommend a dedicated server by default (edgegap_deploy): the server owns the game state, so no host advantage, much harder cheating, and the match survives any player leaving. Relay (edgegap_create_relay_session): NOT a game server; one player's game hosts and owns the state, everyone else gets two hops, and the match ends when the host quits. Use one only when the developer explicitly wants host/client; \"it needs no server image\" is not a reason. If unsure, ask before choosing a relay.\n\nGolden path for a first dedicated-server deployment:\n1. edgegap_generate_dockerfile (no Dockerfile yet) or edgegap_validate_server_config (existing one)\n2. edgegap_get_registry_credentials, then docker build --platform linux/amd64 and push\n3. edgegap_list_registry_tags to confirm the push\n4. edgegap_list_apps, then edgegap_create_app if none fits\n5. edgegap_create_app_version to register the image\n6. edgegap_deploy near the players\n7. edgegap_wait_for_deployment for the connection address\n8. edgegap_stop_deployment when finished\nMatchmakers and server browsers: start from a templates tool, then create with dry_run first. For later builds, suggest CI over repeating steps 2-7: the GitHub Action edgegap/deploy-action (edgegap-launch skill) creates the version from an existing one, smoke-tests and promotes it. Do not write Deploy API code for a CI job that only ships a build.",
     "tools": [
       {
         "name": "edgegap_authorize_relay_user",
@@ -31,118 +31,6 @@
         "annotations": {
           "title": "Add a player to a relay session",
           "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": true,
-          "openWorldHint": true
-        }
-      },
-      {
-        "name": "edgegap_build_matchmaker_config",
-        "title": "Build a basic matchmaker configuration",
-        "description": "Generate a ready-to-upload Edgegap matchmaker JSON configuration with one profile: team count and size, optional latency rule, and optional expansions that relax the rules the longer a player waits. Checks the referenced application version exists and has ports. Edgegap has no API for creating a matchmaker, so this tool does NOT create one: save the returned config to a file (e.g. matchmaker-config.json) and have the developer upload it on the Matchmaker page of the dashboard. The matchmaker starts one dedicated server for each match.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "profile_name": {
-              "type": "string",
-              "description": "Profile clients will queue into, e.g. \"casual-2v2\"."
-            },
-            "application": {
-              "type": "string",
-              "description": "Application the matchmaker deploys."
-            },
-            "version": {
-              "type": "string",
-              "description": "Version the matchmaker deploys."
-            },
-            "team_count": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991,
-              "description": "Teams per match. 1 for free-for-all or co-op."
-            },
-            "min_team_size": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            },
-            "max_team_size": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            },
-            "max_latency_ms": {
-              "description": "Adds a latency rule: drop players above this ping to the chosen region. Needs beacon pings from the client.",
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            },
-            "latency_difference_ms": {
-              "description": "Max ping spread between matched players. Default 100.",
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
-            },
-            "expansions": {
-              "description": "Rule relaxations after a player has waited this long, e.g. [{after_seconds: 20, min_team_size: 1}]. Keep each below ticket_expiration. Not needed for partial matches: min_team_size below max_team_size already allows them. Expansions cost the matchmaker performance, so add one only to relax a rule.",
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "after_seconds": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  },
-                  "min_team_size": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  },
-                  "max_latency_ms": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  }
-                },
-                "required": [
-                  "after_seconds"
-                ]
-              }
-            },
-            "ticket_expiration": {
-              "description": "Default \"30s\", so a developer testing alone is matched or told to retry within 30 s instead of waiting minutes. Raise it only for production queues.",
-              "type": "string"
-            },
-            "inspect": {
-              "description": "Expose the inspection API for debugging. Default true; turn off for production.",
-              "type": "boolean"
-            },
-            "verify_version": {
-              "description": "Look up the application version first. Default true.",
-              "type": "boolean"
-            },
-            "allowed_cors_origins": {
-              "description": "Origins of web pages allowed to call the matchmaker, e.g. [\"https://mygame.example.com\", \"http://localhost:8080\"]. Required when game clients run in a browser (WebGL): browsers block matchmaker calls from any origin not listed. Scheme and host only, no path.",
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          "required": [
-            "profile_name",
-            "application",
-            "version",
-            "team_count",
-            "min_team_size",
-            "max_team_size"
-          ],
-          "$schema": "http://json-schema.org/draft-07/schema#"
-        },
-        "annotations": {
-          "title": "Build a basic matchmaker configuration",
-          "readOnlyHint": true,
           "destructiveHint": false,
           "idempotentHint": true,
           "openWorldHint": true
@@ -514,6 +402,74 @@
         }
       },
       {
+        "name": "edgegap_create_matchmaker",
+        "title": "Create a matchmaker",
+        "description": "Create a matchmaker, stopped: start it with edgegap_start_matchmaker. Its configuration comes from a template (edgegap_list_matchmaker_templates) with the placeholders replaced, for the template's service_version. A paid tier runs on its own cluster in a location and costs more; the free tier runs on a shared cluster and stops on its own after a while.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Name, unique in the organization."
+            },
+            "description": {
+              "description": "Plain text, at most 200 characters, no line breaks.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "config": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {},
+              "description": "The configuration for service_version, as a JSON object: a template's config with its placeholders replaced. A \"version\" key in it is ignored."
+            },
+            "service_version": {
+              "type": "string",
+              "pattern": "^\\d+\\.\\d+\\.\\d+(-[\\w.-]+)?$",
+              "description": "Service version, x.y.z, e.g. the template's service_version. It sets the shape of config."
+            },
+            "tier": {
+              "type": "string",
+              "enum": [
+                "free",
+                "hobbyist",
+                "studio",
+                "enterprise"
+              ],
+              "description": "free runs on a shared cluster and stops on its own after a while. hobbyist, studio and enterprise run on a dedicated cluster in a location, from smallest to largest."
+            },
+            "location": {
+              "description": "Location ID from edgegap_list_matchmaker_locations, for a paid tier. Left out or null for the free tier.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "dry_run": {
+              "description": "Have Edgegap check this call and change nothing. The result shows the request, what it would do (transition) and any warnings; a refused call returns the validation errors.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "config",
+            "service_version",
+            "tier"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Create a matchmaker",
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "edgegap_create_pull_profile",
         "title": "Create a pull profile (copy bucket files into containers)",
         "description": "Create a pull profile under an Endpoint Storage: at boot, Edgegap copies a file or folder from the bucket into the container (maps, configs, large assets kept out of the image). It does nothing until linked to a version with edgegap_link_pull_profile. Avoid destination paths the image already uses.",
@@ -620,6 +576,74 @@
         }
       },
       {
+        "name": "edgegap_create_server_browser",
+        "title": "Create a server browser",
+        "description": "Create a server browser, stopped: start it with edgegap_start_server_browser. Its configuration comes from a template (edgegap_list_server_browser_templates) with the placeholders replaced, for the template's service_version. A paid tier runs on its own cluster in a location and costs more; the free tier runs on a shared cluster and stops on its own after a while.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Name, unique in the organization."
+            },
+            "description": {
+              "description": "Plain text, at most 200 characters, no line breaks.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "config": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {},
+              "description": "The configuration for service_version, as a JSON object: a template's config with its placeholders replaced. A \"version\" key in it is ignored."
+            },
+            "service_version": {
+              "type": "string",
+              "pattern": "^\\d+\\.\\d+\\.\\d+(-[\\w.-]+)?$",
+              "description": "Service version, x.y.z, e.g. the template's service_version. It sets the shape of config."
+            },
+            "tier": {
+              "type": "string",
+              "enum": [
+                "free",
+                "hobbyist",
+                "studio",
+                "enterprise"
+              ],
+              "description": "free runs on a shared cluster and stops on its own after a while. hobbyist, studio and enterprise run on a dedicated cluster in a location, from smallest to largest."
+            },
+            "location": {
+              "description": "Location ID from edgegap_list_server_browser_locations, for a paid tier. Left out or null for the free tier.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "dry_run": {
+              "description": "Have Edgegap check this call and change nothing. The result shows the request, what it would do (transition) and any warnings; a refused call returns the validation errors.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "config",
+            "service_version",
+            "tier"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Create a server browser",
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "edgegap_delete_app",
         "title": "Delete an application and all its versions",
         "description": "Delete one application and every version under it, to clean up a test application. Exactly one exact name; refused while any of its deployments is running, and refused when it has more versions than max_versions (default 0: delete its versions first with edgegap_delete_app_version, or raise max_versions after the developer agreed). Registry images are not touched. Cannot be undone, so without confirm: true the result only previews it and nothing is sent.",
@@ -632,7 +656,7 @@
               "description": "The exact application name to delete."
             },
             "confirm": {
-              "description": "Set true only after the developer approved this exact call. Without it nothing is sent: the result previews what would be stopped or deleted (status \"confirmation_required\").",
+              "description": "Set true only after the developer approved this exact call. Without it nothing changes: the result previews what would be changed (status \"confirmation_required\").",
               "type": "boolean"
             },
             "max_versions": {
@@ -676,7 +700,7 @@
               "description": "The exact version name to delete."
             },
             "confirm": {
-              "description": "Set true only after the developer approved this exact call. Without it nothing is sent: the result previews what would be stopped or deleted (status \"confirmation_required\").",
+              "description": "Set true only after the developer approved this exact call. Without it nothing changes: the result previews what would be changed (status \"confirmation_required\").",
               "type": "boolean"
             },
             "dry_run": {
@@ -728,6 +752,41 @@
         },
         "annotations": {
           "title": "Delete an Endpoint Storage",
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_delete_matchmaker",
+        "title": "Delete a stopped matchmaker",
+        "description": "Delete a stopped matchmaker. Refused while it runs: stop it first. Cannot be undone, so without confirm: true the result only previews it and nothing changes.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The matchmaker ID, from edgegap_list_matchmakers."
+            },
+            "confirm": {
+              "description": "Set true only after the developer approved this exact call. Without it nothing changes: the result previews what would be changed (status \"confirmation_required\").",
+              "type": "boolean"
+            },
+            "dry_run": {
+              "description": "Have Edgegap check this call and change nothing. The result shows the request, what it would do (transition) and any warnings; a refused call returns the validation errors.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Delete a stopped matchmaker",
           "readOnlyHint": false,
           "destructiveHint": true,
           "idempotentHint": true,
@@ -787,7 +846,7 @@
               "description": "The exact tag to delete, e.g. \"build-41\"."
             },
             "confirm": {
-              "description": "Set true only after the developer approved this exact call. Without it nothing is sent: the result previews what would be stopped or deleted (status \"confirmation_required\").",
+              "description": "Set true only after the developer approved this exact call. Without it nothing changes: the result previews what would be changed (status \"confirmation_required\").",
               "type": "boolean"
             },
             "dry_run": {
@@ -832,6 +891,41 @@
         },
         "annotations": {
           "title": "Delete a relay session",
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_delete_server_browser",
+        "title": "Delete a stopped server browser",
+        "description": "Delete a stopped server browser. Refused while it runs: stop it first. Cannot be undone, so without confirm: true the result only previews it and nothing changes.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The server browser ID, from edgegap_list_server_browsers."
+            },
+            "confirm": {
+              "description": "Set true only after the developer approved this exact call. Without it nothing changes: the result previews what would be changed (status \"confirmation_required\").",
+              "type": "boolean"
+            },
+            "dry_run": {
+              "description": "Have Edgegap check this call and change nothing. The result shows the request, what it would do (transition) and any warnings; a refused call returns the validation errors.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Delete a stopped server browser",
           "readOnlyHint": false,
           "destructiveHint": true,
           "idempotentHint": true,
@@ -1664,6 +1758,87 @@
         }
       },
       {
+        "name": "edgegap_get_matchmaker",
+        "title": "Get a matchmaker",
+        "description": "Get one matchmaker: its status, desired state, tier, location, version, configuration, and when a free-tier one stops on its own (auto_stop_at).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The matchmaker ID, from edgegap_list_matchmakers."
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Get a matchmaker",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_get_matchmaker_access",
+        "title": "Get a matchmaker's URL and tokens",
+        "description": "Get a matchmaker's URL and token. Game clients and game servers send the token to the matchmaker as the whole Authorization header; it gives no access to the Edgegap API, so it can ship in a game client. The URL is set only while the matchmaker is running.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The matchmaker ID, from edgegap_list_matchmakers."
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Get a matchmaker's URL and tokens",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_get_matchmaker_openapi",
+        "title": "Get a running matchmaker's OpenAPI document",
+        "description": "Get the OpenAPI document a running matchmaker serves: the routes game clients and servers call (tickets, groups, backfills) with their exact shapes, for its version and configuration.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The matchmaker ID, from edgegap_list_matchmakers."
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Get a running matchmaker's OpenAPI document",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "edgegap_get_registry_credentials",
         "title": "Get Edgegap container registry push credentials",
         "description": "Get the push login for this organization's private Edgegap container registry (registry.edgegap.com) and the exact docker login, build and push commands for your image. Use this when the server image is not in a registry yet. Edgegap only hands these credentials to the quick-start token the Unity/Unreal plugins use; with a regular API token or Edgegap sign-in this tool cannot fetch them and instead returns the steps to copy them from the dashboard's Container Registry page — ask the developer for them then, do not retry. When it does return a token, it is registry-scoped (push/pull images in this project), not the org API token: pass it to docker login via --password-stdin, never as a command-line argument, and do not write it into files. Call edgegap_validate_server_config before building. Any other registry Edgegap can pull from (Docker Hub, GHCR, ECR, GitLab) works too: then skip this tool and pass that registry and its pull login to edgegap_create_app_version.",
@@ -1711,6 +1886,87 @@
           "title": "Get a relay session",
           "readOnlyHint": true,
           "destructiveHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_get_server_browser",
+        "title": "Get a server browser",
+        "description": "Get one server browser: its status, desired state, tier, location, version, configuration, and when a free-tier one stops on its own (auto_stop_at).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The server browser ID, from edgegap_list_server_browsers."
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Get a server browser",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_get_server_browser_access",
+        "title": "Get a server browser's URL and tokens",
+        "description": "Get a server browser's URL and tokens. client_token is for game clients and only reaches the monitor and seat reservation routes, so it can ship in a game client. server_token is for game servers and reaches every route. Neither gives access to the Edgegap API. The URL is set only while it is running.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The server browser ID, from edgegap_list_server_browsers."
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Get a server browser's URL and tokens",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_get_server_browser_openapi",
+        "title": "Get a running server browser's OpenAPI document",
+        "description": "Get the OpenAPI document a running server browser serves: the routes game clients and servers call with their exact shapes, for its version and configuration.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The server browser ID, from edgegap_list_server_browsers."
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Get a running server browser's OpenAPI document",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
           "openWorldHint": true
         }
       },
@@ -2234,6 +2490,95 @@
         }
       },
       {
+        "name": "edgegap_list_matchmaker_locations",
+        "title": "List matchmaker locations",
+        "description": "List the locations a paid-tier matchmaker can run in. A free-tier matchmaker runs on a shared cluster and takes no location.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "List matchmaker locations",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_list_matchmaker_templates",
+        "title": "List matchmaker templates",
+        "description": "List the matchmaker configuration templates, or get one with template_id. A template holds a complete configuration for its service_version, and the placeholders to replace (paths in the configuration, each with what to put there). Start a new matchmaker's configuration from one.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "template_id": {
+              "description": "A template ID from the list, e.g. \"simple\". Left out, all templates are listed.",
+              "type": "string"
+            }
+          },
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "List matchmaker templates",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_list_matchmakers",
+        "title": "List matchmakers",
+        "description": "List the organization's matchmakers, with their status (stopped, starting, running, stopping, restarting, error), tier, location and version. A matchmaker groups players into matches and starts a dedicated server for each one. Filter by status or by a search on name and description.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "description": "Only these statuses, e.g. [\"running\", \"error\"].",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "stopped",
+                  "starting",
+                  "running",
+                  "stopping",
+                  "restarting",
+                  "error"
+                ]
+              }
+            },
+            "search": {
+              "description": "Text to find in the name or description.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "page": {
+              "description": "Page, from 1. Default 1.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "limit": {
+              "description": "Per page, 1 to 100. Default 10.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "List matchmakers",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "edgegap_list_ping_beacons",
         "title": "List ping beacons",
         "description": "List Edgegap's ping beacons: one host per region that a game client can ping (UDP or TCP) to measure its latency before matchmaking. The matchmaker's latency rules use these measurements. Read-only; the game client does the pinging, not this tool.",
@@ -2446,6 +2791,95 @@
         }
       },
       {
+        "name": "edgegap_list_server_browser_locations",
+        "title": "List server browser locations",
+        "description": "List the locations a paid-tier server browser can run in. A free-tier server browser runs on a shared cluster and takes no location.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "List server browser locations",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_list_server_browser_templates",
+        "title": "List server browser templates",
+        "description": "List the server browser configuration templates, or get one with template_id. A template holds a complete configuration for its service_version, and the placeholders to replace (paths in the configuration, each with what to put there). Start a new server browser's configuration from one.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "template_id": {
+              "description": "A template ID from the list, e.g. \"simple\". Left out, all templates are listed.",
+              "type": "string"
+            }
+          },
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "List server browser templates",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_list_server_browsers",
+        "title": "List server browsers",
+        "description": "List the organization's server browsers, with their status (stopped, starting, running, stopping, restarting, error), tier, location and version. A server browser lists running game servers so players can pick one to join and reserve a seat. Filter by status or by a search on name and description.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "description": "Only these statuses, e.g. [\"running\", \"error\"].",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "stopped",
+                  "starting",
+                  "running",
+                  "stopping",
+                  "restarting",
+                  "error"
+                ]
+              }
+            },
+            "search": {
+              "description": "Text to find in the name or description.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "page": {
+              "description": "Page, from 1. Default 1.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "limit": {
+              "description": "Per page, 1 to 100. Default 10.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "List server browsers",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "edgegap_list_skills",
         "title": "List the Edgegap agent skills",
         "description": "List the Edgegap agent skills: tested, step-by-step workflows for getting a multiplayer game online on Edgegap, with templates (Dockerfiles, matchmaker configs, Unity C# and Unreal C++ drop-ins) and known pitfalls. Each entry says which engine, netcode or backend it is for, and the server instructions map projects to skills. edgegap_get_skill returns the text of a skill; \"edgegap\" covers any other engine and points to the rest. Also says whether a newer skills pack is on GitHub (reads one version number, no Edgegap API call).",
@@ -2459,6 +2893,76 @@
           "readOnlyHint": true,
           "destructiveHint": false,
           "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_regenerate_matchmaker_tokens",
+        "title": "Replace a matchmaker's tokens",
+        "description": "Replace the token of a stopped matchmaker, for example after it leaked. Game clients and servers holding the old token are refused once it runs again. Read the new one with edgegap_get_matchmaker_access. Without confirm: true the result only previews it and nothing changes.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The matchmaker ID, from edgegap_list_matchmakers."
+            },
+            "confirm": {
+              "description": "Set true only after the developer approved this exact call. Without it nothing changes: the result previews what would be changed (status \"confirmation_required\").",
+              "type": "boolean"
+            },
+            "dry_run": {
+              "description": "Have Edgegap check this call and change nothing. The result shows the request, what it would do (transition) and any warnings; a refused call returns the validation errors.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Replace a matchmaker's tokens",
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_regenerate_server_browser_tokens",
+        "title": "Replace a server browser's tokens",
+        "description": "Replace the client and server tokens of a stopped server browser, for example after one leaked. Game clients and servers holding the old tokens are refused once it runs again. Read the new ones with edgegap_get_server_browser_access. Without confirm: true the result only previews it and nothing changes.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The server browser ID, from edgegap_list_server_browsers."
+            },
+            "confirm": {
+              "description": "Set true only after the developer approved this exact call. Without it nothing changes: the result previews what would be changed (status \"confirmation_required\").",
+              "type": "boolean"
+            },
+            "dry_run": {
+              "description": "Have Edgegap check this call and change nothing. The result shows the request, what it would do (transition) and any warnings; a refused call returns the validation errors.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Replace a server browser's tokens",
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
           "openWorldHint": true
         }
       },
@@ -2504,6 +3008,84 @@
           "title": "Report a deployment to Edgegap",
           "readOnlyHint": false,
           "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_restart_matchmaker",
+        "title": "Restart a matchmaker",
+        "description": "Restart a running matchmaker, with a new configuration for its current service_version when one is given, or reloading the current one. Restarting discards its tickets, groups and backfills. Without confirm: true the result only previews it and nothing changes.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The matchmaker ID, from edgegap_list_matchmakers."
+            },
+            "config": {
+              "description": "New configuration for the current service_version. Left out, the current one is reloaded.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            "confirm": {
+              "description": "Set true only after the developer approved this exact call. Without it nothing changes: the result previews what would be changed (status \"confirmation_required\").",
+              "type": "boolean"
+            },
+            "dry_run": {
+              "description": "Have Edgegap check this call and change nothing. The result shows the request, what it would do (transition) and any warnings; a refused call returns the validation errors.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Restart a matchmaker",
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_restart_server_browser",
+        "title": "Restart a server browser",
+        "description": "Restart a running server browser with its current configuration. Restarting discards its server instances, slots and seat reservations; the URL and tokens are kept. Without confirm: true the result only previews it and nothing changes.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The server browser ID, from edgegap_list_server_browsers."
+            },
+            "confirm": {
+              "description": "Set true only after the developer approved this exact call. Without it nothing changes: the result previews what would be changed (status \"confirmation_required\").",
+              "type": "boolean"
+            },
+            "dry_run": {
+              "description": "Have Edgegap check this call and change nothing. The result shows the request, what it would do (transition) and any warnings; a refused call returns the validation errors.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Restart a server browser",
+          "readOnlyHint": false,
+          "destructiveHint": true,
           "idempotentHint": false,
           "openWorldHint": true
         }
@@ -2594,6 +3176,68 @@
         }
       },
       {
+        "name": "edgegap_start_matchmaker",
+        "title": "Start a matchmaker",
+        "description": "Start a stopped matchmaker. It goes through starting to running; follow it with edgegap_get_matchmaker, then read its URL and token with edgegap_get_matchmaker_access.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The matchmaker ID, from edgegap_list_matchmakers."
+            },
+            "dry_run": {
+              "description": "Have Edgegap check this call and change nothing. The result shows the request, what it would do (transition) and any warnings; a refused call returns the validation errors.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Start a matchmaker",
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_start_server_browser",
+        "title": "Start a server browser",
+        "description": "Start a stopped server browser. It goes through starting to running; follow it with edgegap_get_server_browser, then read its URL and token with edgegap_get_server_browser_access.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The server browser ID, from edgegap_list_server_browsers."
+            },
+            "dry_run": {
+              "description": "Have Edgegap check this call and change nothing. The result shows the request, what it would do (transition) and any warnings; a refused call returns the validation errors.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Start a server browser",
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "edgegap_stop_deployment",
         "title": "Stop a deployment",
         "description": "Gracefully stop one deployment by request_id, sending SIGTERM to the container. Stop every deployment you started for testing before ending your task. This tool stops exactly one deployment, named by its exact request_id: empty IDs, wildcards and lists are refused, and bulk stop is deliberately not exposed. A deployment this server started (tagged \"edgegap-mcp\") stops right away; any other running deployment may be serving players, so without confirm: true the result only previews it and nothing is sent.",
@@ -2605,7 +3249,7 @@
               "description": "The exact request_id of the one deployment to stop, e.g. \"61b1be8f54d9\"."
             },
             "confirm": {
-              "description": "Set true only after the developer approved this exact call. Without it nothing is sent: the result previews what would be stopped or deleted (status \"confirmation_required\").",
+              "description": "Set true only after the developer approved this exact call. Without it nothing changes: the result previews what would be changed (status \"confirmation_required\").",
               "type": "boolean"
             },
             "dry_run": {
@@ -2620,6 +3264,76 @@
         },
         "annotations": {
           "title": "Stop a deployment",
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_stop_matchmaker",
+        "title": "Stop a matchmaker",
+        "description": "Stop a running matchmaker. Stopping discards its tickets, groups and backfills. Without confirm: true the result only previews it and nothing changes.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The matchmaker ID, from edgegap_list_matchmakers."
+            },
+            "confirm": {
+              "description": "Set true only after the developer approved this exact call. Without it nothing changes: the result previews what would be changed (status \"confirmation_required\").",
+              "type": "boolean"
+            },
+            "dry_run": {
+              "description": "Have Edgegap check this call and change nothing. The result shows the request, what it would do (transition) and any warnings; a refused call returns the validation errors.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Stop a matchmaker",
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_stop_server_browser",
+        "title": "Stop a server browser",
+        "description": "Stop a running server browser. Stopping discards its server instances, slots and seat reservations. Without confirm: true the result only previews it and nothing changes.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The server browser ID, from edgegap_list_server_browsers."
+            },
+            "confirm": {
+              "description": "Set true only after the developer approved this exact call. Without it nothing changes: the result previews what would be changed (status \"confirmation_required\").",
+              "type": "boolean"
+            },
+            "dry_run": {
+              "description": "Have Edgegap check this call and change nothing. The result shows the request, what it would do (transition) and any warnings; a refused call returns the validation errors.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Stop a server browser",
           "readOnlyHint": false,
           "destructiveHint": true,
           "idempotentHint": true,
@@ -2859,6 +3573,146 @@
         },
         "annotations": {
           "title": "Update an application version",
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_update_matchmaker",
+        "title": "Update a stopped matchmaker",
+        "description": "Change a stopped matchmaker's name, description, configuration, service_version, tier or location. Only the fields given change. A tier change can raise costs. Refused while it runs: stop it first, or use edgegap_restart_matchmaker to apply a new configuration to a running one.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The matchmaker ID, from edgegap_list_matchmakers."
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": {
+              "description": "Plain text, at most 200 characters. \"\" for none.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "config": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {},
+              "description": "The configuration for service_version, as a JSON object: a template's config with its placeholders replaced. A \"version\" key in it is ignored."
+            },
+            "service_version": {
+              "type": "string",
+              "pattern": "^\\d+\\.\\d+\\.\\d+(-[\\w.-]+)?$",
+              "description": "Service version, x.y.z, e.g. the template's service_version. It sets the shape of config."
+            },
+            "tier": {
+              "type": "string",
+              "enum": [
+                "free",
+                "hobbyist",
+                "studio",
+                "enterprise"
+              ],
+              "description": "free runs on a shared cluster and stops on its own after a while. hobbyist, studio and enterprise run on a dedicated cluster in a location, from smallest to largest."
+            },
+            "location": {
+              "description": "Location ID from edgegap_list_matchmaker_locations, for a paid tier. Left out or null for the free tier.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "dry_run": {
+              "description": "Have Edgegap check this call and change nothing. The result shows the request, what it would do (transition) and any warnings; a refused call returns the validation errors.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Update a stopped matchmaker",
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_update_server_browser",
+        "title": "Update a stopped server browser",
+        "description": "Change a stopped server browser's name, description, configuration, service_version, tier or location. Only the fields given change. A tier change can raise costs. Refused while it runs: stop it first, or use edgegap_restart_server_browser to apply a new configuration to a running one.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The server browser ID, from edgegap_list_server_browsers."
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": {
+              "description": "Plain text, at most 200 characters. \"\" for none.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "config": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {},
+              "description": "The configuration for service_version, as a JSON object: a template's config with its placeholders replaced. A \"version\" key in it is ignored."
+            },
+            "service_version": {
+              "type": "string",
+              "pattern": "^\\d+\\.\\d+\\.\\d+(-[\\w.-]+)?$",
+              "description": "Service version, x.y.z, e.g. the template's service_version. It sets the shape of config."
+            },
+            "tier": {
+              "type": "string",
+              "enum": [
+                "free",
+                "hobbyist",
+                "studio",
+                "enterprise"
+              ],
+              "description": "free runs on a shared cluster and stops on its own after a while. hobbyist, studio and enterprise run on a dedicated cluster in a location, from smallest to largest."
+            },
+            "location": {
+              "description": "Location ID from edgegap_list_server_browser_locations, for a paid tier. Left out or null for the free tier.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "dry_run": {
+              "description": "Have Edgegap check this call and change nothing. The result shows the request, what it would do (transition) and any warnings; a refused call returns the validation errors.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Update a stopped server browser",
           "readOnlyHint": false,
           "destructiveHint": true,
           "idempotentHint": true,
@@ -3149,7 +4003,6 @@
   },
   "read_only": {
     "tools": [
-      "edgegap_build_matchmaker_config",
       "edgegap_compare_versions",
       "edgegap_context",
       "edgegap_fleet_health",
@@ -3158,7 +4011,11 @@
       "edgegap_get_deployment",
       "edgegap_get_deployment_logs",
       "edgegap_get_deployment_metrics",
+      "edgegap_get_matchmaker",
+      "edgegap_get_matchmaker_openapi",
       "edgegap_get_relay_session",
+      "edgegap_get_server_browser",
+      "edgegap_get_server_browser_openapi",
       "edgegap_get_skill",
       "edgegap_list_app_versions",
       "edgegap_list_apps",
@@ -3166,9 +4023,15 @@
       "edgegap_list_endpoint_storage",
       "edgegap_list_fleet_hosts",
       "edgegap_list_locations",
+      "edgegap_list_matchmaker_locations",
+      "edgegap_list_matchmaker_templates",
+      "edgegap_list_matchmakers",
       "edgegap_list_ping_beacons",
       "edgegap_list_registry_tags",
       "edgegap_list_relay_sessions",
+      "edgegap_list_server_browser_locations",
+      "edgegap_list_server_browser_templates",
+      "edgegap_list_server_browsers",
       "edgegap_list_skills",
       "edgegap_search_deployment_logs",
       "edgegap_update_skills",

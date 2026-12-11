@@ -131,8 +131,7 @@ const PROPERTIES = new Set([
   'failed_stage', 'latency_ms', 'request_id_hash',
   'skill_name', 'skill_file', 'resource_uri', 'outcome', 'final_status', 'timeout_ms_configured',
   'poll_count', 'validation_result', 'issue_count', 'error_count', 'warning_count', 'engine',
-  'checked_dockerfile', 'matchmaker_template', 'team_count', 'has_latency_rule', 'expansion_count',
-  'problem_count', 'version_verified', 'registry_status', 'registry_login_set', 'item_count',
+  'checked_dockerfile', 'registry_status', 'registry_login_set', 'item_count',
   'result_state', 'stop_result', 'token_state', 'resources_override', 'only_agent_deployments',
   'milestone',
 ]);

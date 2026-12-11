@@ -2,6 +2,18 @@
 
 Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `mcp.edgegap.com`. Dates are npm publish dates. Versions merged but never published (0.5.8, 0.6.0, 0.8.0) shipped as part of the next release. Older entries are summarised from the commit history.
 
+## 0.24.0
+
+Matchmakers and server browsers, on the local and hosted servers.
+
+- 26 new tools, 13 per service: `edgegap_list_matchmakers`, `edgegap_get_matchmaker`, `edgegap_list_matchmaker_templates`, `edgegap_list_matchmaker_locations`, `edgegap_get_matchmaker_openapi`, `edgegap_create_matchmaker`, `edgegap_update_matchmaker`, `edgegap_start_matchmaker`, `edgegap_stop_matchmaker`, `edgegap_restart_matchmaker`, `edgegap_delete_matchmaker`, `edgegap_regenerate_matchmaker_tokens` and `edgegap_get_matchmaker_access`, and the same with `server_browser` for server browsers.
+- On these tools, `dry_run: true` has Edgegap check the call: it runs the same validation as the real write, changes nothing, and returns the request with what it would do (`transition`) and any `warnings`. Stop, restart, delete and token replacement need `confirm: true`; without it they return that check as a preview.
+- Signed in, they need the new `matchmaker:read`/`matchmaker:write` and `server_browser:read`/`server_browser:write` scopes; the URL and tokens need the write scope. With `EDGEGAP_READ_ONLY=1`, the writes and the access tools are hidden.
+- With `EDGEGAP_APP_ALLOWLIST` set, matchmaker create, update and restart refuse a configuration whose profiles deploy an application outside the list, before anything is sent.
+- `edgegap_build_matchmaker_config` is removed. Start from `edgegap_list_matchmaker_templates`, then `edgegap_create_matchmaker` with `dry_run: true`.
+- Validation errors list every refused field (up to 3000 characters, was 600).
+- The instructions point to the templates tools instead of the removed builder.
+
 ## 0.23.0
 
 Hosted server (`mcp.edgegap.com`) only, following the support agent's new contract of 2026-12-02.

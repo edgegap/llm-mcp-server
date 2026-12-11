@@ -76,8 +76,11 @@ they do not remove it.
 `EDGEGAP_APP_ALLOWLIST` is enforced by the tools that create something in, change,
 delete or deploy from an application: `edgegap_create_app`, `edgegap_create_app_version`,
 `edgegap_update_app_version`, `edgegap_delete_app_version`, `edgegap_delete_app`,
-`edgegap_link_pull_profile`, `edgegap_deploy`, and `edgegap_build_matchmaker_config`
-(whose config tells a matchmaker which version to deploy).
+`edgegap_link_pull_profile`, `edgegap_deploy`, and `edgegap_create_matchmaker`,
+`edgegap_update_matchmaker` and `edgegap_restart_matchmaker`, which read the
+application each profile deploys from the configuration
+(`profiles.<profile>.application.name`, the same in every configuration
+version). A server browser's configuration names no application.
 
 Reads are not covered: `edgegap_list_apps` and `edgegap_list_app_versions` work on
 any application. Until 0.3.3 `edgegap_list_app_versions` was blocked too, which
@@ -269,7 +272,10 @@ tag, send nothing unless the call carries `confirm: true`. Without it they run
 their local checks and return `status: "confirmation_required"` with a preview
 (the deployment's application, version and location; the versions an
 application delete takes with it), as a normal result rather than an error, so
-the agent shows it to the developer instead of retrying. Stopping a deployment
+the agent shows it to the developer instead of retrying. The matchmaker and
+server browser stop, restart, delete and token replacement tools need it too;
+their preview is Edgegap's own check of the call, so it sends a dry run that
+changes nothing. Stopping a deployment
 this server started needs no confirm: it is the cleanup every task ends with,
 and a speed bump there would teach agents to pass `confirm: true` by reflex.
 `dry_run` is unchanged and needs no confirm. The parameter is a speed bump for a
@@ -313,8 +319,21 @@ the API rejects. The field and operator lists come from the
 ## Scope
 
 Not exposed, on purpose: smart fleets, ACL/whitelist entries, DNS
-configuration, bulk stop, PATCH on a running deployment (marked as a warning
-in the spec), and matchmaker lifecycle (start, stop, delete).
+configuration, bulk stop, and PATCH on a running deployment (marked as a warning
+in the spec).
+
+Moved into scope in 0.24.0, because Edgegap now has an API for them:
+matchmakers and server browsers, their whole lifecycle, on the v3 API. Each
+service has its own tools rather than one set with a service argument: their
+configurations, tokens and restart differ, and a tool per service keeps every
+signature exact. `dry_run` on these tools asks Edgegap to check the call, so
+it runs the same validation as the real write and changes nothing; stop,
+restart, delete and token replacement need `confirm: true`, and without it
+return that check as a preview. Their scopes are `matchmaker:*` and
+`server_browser:*`; reading the URL and tokens needs the write scope, as the
+API requires. They replace `edgegap_build_matchmaker_config`, which wrote a
+configuration to upload in the dashboard: templates and the API's own check
+cover it for every version.
 
 Moved into scope in 0.15.0, so test resources can be cleaned up without the
 dashboard (a live test left an Endpoint Storage behind): deleting one pull
@@ -339,7 +358,7 @@ exact tag per call, no wildcards, no bulk delete.
 
 These belong to studios already operating on the platform, not to a developer
 getting a first game online. Dockerfile generation and validation, registry
-push, a basic matchmaker config, and relays were moved in scope because agents
+push, and relays were moved in scope because agents
 hit them before the first deploy, not after.
 
 ## Known limitation: asking for the token at all

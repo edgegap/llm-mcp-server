@@ -289,7 +289,6 @@ test('gate: discovery and no-account tools pass signed out (lazy authentication)
     { jsonrpc: '2.0', id: 1, method: 'tools/list' },
     call('edgegap_generate_dockerfile', { engine: 'unity' }),
     call('edgegap_context'),
-    call('edgegap_build_matchmaker_config', { application: 'a', version: 'v', verify_version: false }),
     call('edgegap_not_a_tool'),
     undefined,
   ]) {
@@ -310,8 +309,6 @@ test('gate: an account tool signed out is a 401 missing_token naming the metadat
   assert.match(write.challenge, /scope="apps:read apps:write deployments:read locations:read registry:read"/);
   const check = await gate(request(call('edgegap_context', { check_token: true })), settings, cache);
   assert.equal(check.status, 401, 'check_token calls the API');
-  const verify = await gate(request(call('edgegap_build_matchmaker_config', { application: 'a', version: 'v' })), settings, cache);
-  assert.equal(verify.status, 401, 'the version check calls the API');
 });
 
 test('gate: an invalid credential is a 401 invalid_token on any request, so the client refreshes', async () => {
@@ -588,9 +585,11 @@ test('OAuth mode: every listed tool declares its securitySchemes in _meta, askin
     assert.deepEqual(byName.edgegap_get_registry_credentials, [{ type: 'noauth' }]);
     assert.deepEqual(byName.edgegap_list_apps, [{ type: 'oauth2', scopes: ['apps:read', 'deployments:read', 'locations:read', 'registry:read'] }]);
     assert.deepEqual(byName.edgegap_create_app, [{ type: 'oauth2', scopes: ['apps:read', 'apps:write', 'deployments:read', 'locations:read', 'registry:read'] }]);
-    // Works signed out; checking the token or the version needs the account.
+    // Works signed out; checking the token needs the account.
     assert.deepEqual(byName.edgegap_context, [{ type: 'noauth' }, { type: 'oauth2', scopes: ['apps:read', 'deployments:read', 'locations:read', 'registry:read'] }]);
-    assert.deepEqual(byName.edgegap_build_matchmaker_config, [{ type: 'noauth' }, { type: 'oauth2', scopes: ['apps:read', 'deployments:read', 'locations:read', 'registry:read'] }]);
+    // The URL and tokens need the write scope.
+    assert.deepEqual(byName.edgegap_get_matchmaker_access, [{ type: 'oauth2', scopes: ['apps:read', 'deployments:read', 'locations:read', 'matchmaker:write', 'registry:read'] }]);
+    assert.deepEqual(byName.edgegap_list_server_browsers, [{ type: 'oauth2', scopes: ['apps:read', 'deployments:read', 'locations:read', 'registry:read', 'server_browser:read'] }]);
     for (const name of Object.keys(byName)) {
       const oauth2 = byName[name].find((x) => x.type === 'oauth2');
       if (!oauth2) continue;

@@ -10,8 +10,8 @@
 
 import { z } from 'zod';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { EdgegapClient, EdgegapApiError, DeploymentStatus, RelaySession, PlannedRequest, AppVersionRecord, MetricSeries, maskSecrets } from './client.js';
-import { Config, assertAppAllowed, redact, hostLabel } from './config.js';
+import { EdgegapClient, EdgegapApiError, DeploymentStatus, RelaySession, PlannedRequest, AppVersionRecord, MetricSeries, maskSecrets, ManagedPage, ManagedWriteResult } from './client.js';
+import { Config, assertAppAllowed, redact, hostLabel, DASHBOARD_URL } from './config.js';
 import { VERSION } from './version.js';
 import { TokenSource, TokenUnavailableError } from './auth.js';
 import {
@@ -20,7 +20,6 @@ import {
   NETCODE_NAMES,
 } from './serverconfig.js';
 import { generateDockerfile, DockerfileInputError } from './dockerfile.js';
-import { buildMatchmakerConfig, DASHBOARD_URL } from './matchmaker.js';
 import { badImage, badTag, ENCRYPTED_PLACEHOLDER, isEncryptedPlaceholder, looksSecret, TAG_FIX } from './image.js';
 import { OUTPUT } from './outputs.js';
 import { analyzeSeries, finiteValues, percentile, mapLimit, groupLogMatches, lineMatcher, ERROR_PATTERN } from './ops.js';
@@ -231,7 +230,7 @@ export function serverInstructions(mode: 'local' | 'hosted' | 'oauth'): string {
     '6. edgegap_deploy near the players\n' +
     '7. edgegap_wait_for_deployment for the connection address\n' +
     '8. edgegap_stop_deployment when finished\n' +
-    'edgegap_build_matchmaker_config makes the matchmaker config to upload in the dashboard. ' +
+    'Matchmakers and server browsers: start from a templates tool, then create with dry_run first. ' +
     'For later builds, suggest CI over repeating steps 2-7: the GitHub Action edgegap/deploy-action ' +
     '(edgegap-launch skill) creates the version from an existing one, smoke-tests and promotes it. ' +
     'Do not write Deploy API code for a CI job that only ships a build.'
@@ -436,7 +435,9 @@ function apiDetails(details: unknown, token: string | undefined): string | undef
   if (details === undefined || details === null || details === '') return undefined;
   const text = redact(typeof details === 'string' ? details : JSON.stringify(maskSecrets(details, token)), token);
   if (!text || text === '{}' || text === '[]') return undefined;
-  return `Details: ${text.length > 600 ? `${text.slice(0, 600)}…` : text}`;
+  // A list of validation issues is worth more room: each one names a field to fix.
+  const cap = Array.isArray(details) ? 3000 : 600;
+  return `Details: ${text.length > cap ? `${text.slice(0, cap)}…` : text}`;
 }
 
 /** Plan or quota wording in an API error, so the hint can say which limit. */
@@ -473,9 +474,32 @@ function signInHint(err: EdgegapApiError): string | undefined {
   return undefined;
 }
 
+/**
+ * Hints for the managed-service (v3) error codes. Checked before the status
+ * hints, which describe the deployment API and would mislead here.
+ */
+const MANAGED_HINTS: Record<string, string> = {
+  validation_failed:
+    'the fields listed in Details were refused. Fix them and call again; dry_run checks a fix without changing anything.',
+  bad_request: 'the request could not be read (see Details). Fix the arguments and call again.',
+  invalid_state_transition:
+    'the instance is not in a state that allows this; Details give its current state and the accepted ones. ' +
+    'Stop it first, or wait for its current transition to end and check it again with the get tool.',
+  name_conflict: 'another instance of this service already has this name. Pick a different name.',
+  location_unavailable: 'this location cannot take a new instance now. Pick another one from the locations tool.',
+  restart_not_supported:
+    'this service_version is too old to restart. Stop and start it instead, or move it to a newer version while stopped.',
+  plan_limit_reached:
+    'the organization\'s plan allows no more instances of this tier. Delete one that is no longer needed, or ask the ' +
+    'developer to change the plan in the dashboard (https://app.edgegap.com).',
+  matchmaker_unreachable: 'the matchmaker is running but did not answer. Wait a few seconds and call again.',
+  server_browser_unreachable: 'the server browser is running but did not answer. Wait a few seconds and call again.',
+};
+
 function errorHint(err: EdgegapApiError, notFound: string | undefined, forbidden: string | undefined, signIn: boolean): string | undefined {
   const signInRefusal = signIn ? signInHint(err) : undefined;
   if (signInRefusal) return signInRefusal;
+  if (err.errorCode && Object.hasOwn(MANAGED_HINTS, err.errorCode)) return MANAGED_HINTS[err.errorCode];
   if (QUOTA.test(err.apiMessage) && [400, 402, 403, 429].includes(err.status)) {
     return (
       'a plan or quota limit was reached (the message above names it). Retrying will not help. ' +
@@ -759,8 +783,8 @@ const confirmParam = z
   .boolean()
   .optional()
   .describe(
-    'Set true only after the developer approved this exact call. Without it nothing is sent: the result ' +
-      'previews what would be stopped or deleted (status "confirmation_required").'
+    'Set true only after the developer approved this exact call. Without it nothing changes: the result ' +
+      'previews what would be changed (status "confirmation_required").'
   );
 
 function confirmationRequired(action: string, preview: Record<string, unknown>): ToolResult {
@@ -785,6 +809,123 @@ function dryRunResult(requests: PlannedRequest[], notes: string[] = []): ToolRes
     requests,
     notes: notes.length ? notes : undefined,
     next_step: 'Nothing was sent. Call again without dry_run to do it.',
+  });
+}
+
+// ========================================================== managed services ====
+// Matchmakers and server browsers: one tool set per service, on the v3 API.
+
+const managedStatus = z.enum(['stopped', 'starting', 'running', 'stopping', 'restarting', 'error']);
+
+const managedTier = z
+  .enum(['free', 'hobbyist', 'studio', 'enterprise'])
+  .describe(
+    'free runs on a shared cluster and stops on its own after a while. hobbyist, studio and enterprise run on ' +
+      'a dedicated cluster in a location, from smallest to largest.'
+  );
+
+const managedConfigParam = z
+  .record(z.string(), z.unknown())
+  .describe(
+    'The configuration for service_version, as a JSON object: a template\'s config with its placeholders ' +
+      'replaced. A "version" key in it is ignored.'
+  );
+
+const managedVersionParam = z
+  .string()
+  .regex(/^\d+\.\d+\.\d+(-[\w.-]+)?$/, 'x.y.z, or x.y.z-suffix for a custom build')
+  .describe('Service version, x.y.z, e.g. the template\'s service_version. It sets the shape of config.');
+
+const managedLocationParam = (listTool: string) =>
+  z
+    .string()
+    .nullable()
+    .optional()
+    .describe(`Location ID from ${listTool}, for a paid tier. Left out or null for the free tier.`);
+
+/** dry_run on the managed-service writes: the API checks the call itself. */
+const managedDryRunParam = z
+  .boolean()
+  .optional()
+  .describe(
+    'Have Edgegap check this call and change nothing. The result shows the request, what it would do ' +
+      '(transition) and any warnings; a refused call returns the validation errors.'
+  );
+
+const MANAGED_NOT_FOUND = {
+  matchmaker: 'no matchmaker with this ID in the organization. Call edgegap_list_matchmakers.',
+  server_browser: 'no server browser with this ID in the organization. Call edgegap_list_server_browsers.',
+  template: 'no template with this ID. Call the templates tool without template_id to list them.',
+} as const;
+
+/** A managed-service write checked by the API: the request it would send, and the API's verdict. */
+interface ManagedCheck {
+  requests: PlannedRequest[];
+  verdict: ManagedWriteResult;
+}
+
+function managedDryRun({ requests, verdict }: ManagedCheck): ToolResult {
+  const { dry_run: _dryRun, ...rest } = verdict;
+  return ok({
+    dry_run: true,
+    changed: false,
+    requests,
+    ...rest,
+    next_step: 'Edgegap checked this call and changed nothing. Call again without dry_run to do it.',
+  });
+}
+
+function managedConfirmation(action: string, id: string, { verdict }: ManagedCheck, warning: string): ToolResult {
+  const { dry_run: _dryRun, ...rest } = verdict;
+  return confirmationRequired(action, { id, ...rest, warning });
+}
+
+/**
+ * The application each matchmaker profile deploys. Every matchmaker
+ * configuration version keeps it at profiles.<profile>.application.name.
+ */
+function matchmakerApps(mmConfig: Record<string, unknown> | undefined): Array<{ profile: string; app: string }> {
+  const profiles = mmConfig?.profiles;
+  if (!profiles || typeof profiles !== 'object' || Array.isArray(profiles)) return [];
+  return Object.entries(profiles).flatMap(([profile, value]) => {
+    const name = (value as { application?: { name?: unknown } } | null)?.application?.name;
+    return typeof name === 'string' ? [{ profile, app: name }] : [];
+  });
+}
+
+/** Refuses a matchmaker configuration that deploys an application outside EDGEGAP_APP_ALLOWLIST. */
+function assertMatchmakerAppsAllowed(serverConfig: Config, mmConfig: Record<string, unknown> | undefined): void {
+  for (const { profile, app } of matchmakerApps(mmConfig)) {
+    try {
+      assertAppAllowed(serverConfig, app);
+    } catch (err) {
+      throw new Error(`Profile "${profile}": ${(err as Error).message} Nothing was sent.`);
+    }
+  }
+}
+
+/** One page of instances, saying when more pages exist so a short page isn't read as the full list. */
+function managedPageResult(res: ManagedPage, noun: string, createTool: string): ToolResult {
+  const instances = res.data ?? [];
+  const p = res.pagination;
+  if (instances.length === 0 && (p?.total_items ?? 0) === 0) {
+    return emptyState(
+      'empty',
+      { instances: [] },
+      `No ${noun} found. If a status or search filter was set, call again without it; otherwise create one with ${createTool}.`
+    );
+  }
+  const more = p !== undefined && p.page < p.total_pages;
+  return ok({
+    instances,
+    total: p?.total_items ?? instances.length,
+    ...(more
+      ? {
+          page: p.page,
+          total_pages: p.total_pages,
+          next_step: `Only page ${p.page} of ${p.total_pages} is shown. Call again with page: ${p.page + 1} to see the rest before concluding something is missing.`,
+        }
+      : {}),
   });
 }
 
@@ -4314,140 +4455,554 @@ export function registerTools(
     );
   }
 
-  // ============================================================ matchmaker ====
+  // ====================================================== managed services ====
 
-  // --------------------------------------------------------------- 18 ----
-  // Edgegap has no public API to create a matchmaker, so this does not create
-  // one. It produces the configuration the dashboard asks for, checked against
-  // the application version it points at.
+  /** Sends a managed-service write as an API dry run, recording the request it would send. */
+  async function managedCheck(send: (c: EdgegapClient, dryRun: boolean) => Promise<ManagedWriteResult>): Promise<ManagedCheck> {
+    const dry = client.dryRun();
+    await send(dry.client, true);
+    return { requests: dry.requests, verdict: await send(client, true) };
+  }
+
+  // --------------------------------------------------- matchmakers (reads) ----
+
+  const matchmakerIdParam = z.string().uuid().describe('The matchmaker ID, from edgegap_list_matchmakers.');
+
   tool(
-    'edgegap_build_matchmaker_config',
+    'edgegap_list_matchmakers',
     {
-      title: 'Build a basic matchmaker configuration',
+      title: 'List matchmakers',
       description:
-        'Generate a ready-to-upload Edgegap matchmaker JSON configuration with one profile: team ' +
-        'count and size, optional latency rule, and optional expansions that relax the rules the ' +
-        'longer a player waits. Checks the referenced application version exists and has ports. ' +
-        'Edgegap has no API for creating a matchmaker, so this tool does NOT create one: save the ' +
-        'returned config to a file (e.g. matchmaker-config.json) and have the developer upload it ' +
-        'on the Matchmaker page of the dashboard. The matchmaker starts one dedicated server for each match.',
+        'List the organization\'s matchmakers, with their status (stopped, starting, running, stopping, ' +
+        'restarting, error), tier, location and version. A matchmaker groups players into matches and starts ' +
+        'a dedicated server for each one. Filter by status or by a search on name and description.',
       inputSchema: {
-        profile_name: z.string().describe('Profile clients will queue into, e.g. "casual-2v2".'),
-        application: z.string().describe('Application the matchmaker deploys.'),
-        version: z.string().describe('Version the matchmaker deploys.'),
-        team_count: z.number().int().min(1).describe('Teams per match. 1 for free-for-all or co-op.'),
-        min_team_size: z.number().int().min(1),
-        max_team_size: z.number().int().min(1),
-        max_latency_ms: z
-          .number()
-          .int()
-          .min(1)
-          .optional()
-          .describe('Adds a latency rule: drop players above this ping to the chosen region. Needs beacon pings from the client.'),
-        latency_difference_ms: z.number().int().min(0).optional().describe('Max ping spread between matched players. Default 100.'),
-        expansions: z
-          .array(
-            z.object({
-              after_seconds: z.number().int().min(1),
-              min_team_size: z.number().int().min(1).optional(),
-              max_latency_ms: z.number().int().min(1).optional(),
-            })
-          )
-          .optional()
-          .describe('Rule relaxations after a player has waited this long, e.g. [{after_seconds: 20, min_team_size: 1}]. Keep each below ticket_expiration. Not needed for partial matches: min_team_size below max_team_size already allows them. Expansions cost the matchmaker performance, so add one only to relax a rule.'),
-        ticket_expiration: z.string().optional().describe('Default "30s", so a developer testing alone is matched or told to retry within 30 s instead of waiting minutes. Raise it only for production queues.'),
-        inspect: z.boolean().optional().describe('Expose the inspection API for debugging. Default true; turn off for production.'),
-        verify_version: z.boolean().optional().describe('Look up the application version first. Default true.'),
-        allowed_cors_origins: z
-          .array(z.string())
-          .optional()
-          .describe(
-            'Origins of web pages allowed to call the matchmaker, e.g. ["https://mygame.example.com", ' +
-              '"http://localhost:8080"]. Required when game clients run in a browser (WebGL): browsers ' +
-              'block matchmaker calls from any origin not listed. Scheme and host only, no path.'
-          ),
+        status: z.array(managedStatus).optional().describe('Only these statuses, e.g. ["running", "error"].'),
+        search: z.string().max(200).optional().describe('Text to find in the name or description.'),
+        page: z.number().int().min(1).optional().describe('Page, from 1. Default 1.'),
+        limit: z.number().int().min(1).max(100).optional().describe('Per page, 1 to 100. Default 10.'),
       },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    async (args) =>
-      guarded(auth, NOT_FOUND.app, async () => {
-        assertAppAllowed(config, args.application);
-        const { config: mmConfig, problems, cautions } = buildMatchmakerConfig(args);
-        let verified = false;
-
-        if (args.verify_version !== false) {
-          try {
-            const res = await client.listAppVersions(args.application);
-            const v = (res.versions ?? []).find((x) => x.name === args.version);
-            if (!v) {
-              problems.push(
-                `Version "${args.version}" was not found in application "${args.application}". ` +
-                  'Create it with edgegap_create_app_version, or pick one from edgegap_list_app_versions.'
-              );
-            } else {
-              if (v.is_active === false) problems.push(`Version "${args.version}" is inactive, so the matchmaker cannot deploy it.`);
-              if (!v.ports?.length) problems.push(`Version "${args.version}" has no ports, so matched players have nothing to connect to.`);
-            }
-            verified = true;
-          } catch (err) {
-            if (err instanceof EdgegapApiError && err.status === 404) {
-              problems.push(`Application "${args.application}" does not exist. Call edgegap_list_apps.`);
-            } else if (err instanceof TokenUnavailableError && err.reason !== 'declined') {
-              // Building the config needs no token; only the version check
-              // does. Without one, hand back the config and say what was skipped.
-              cautions.push(
-                `Not checked against Edgegap: this session has no API token, so whether "${args.application}/${args.version}" ` +
-                  'exists, is active and has ports was not verified. Check it in the dashboard before uploading.'
-              );
-            } else {
-              throw err;
-            }
-          }
-        }
-
-        const facts: CallMeta = {
-          props: {
-            matchmaker_template: 'single_profile',
-            team_count: args.team_count,
-            has_latency_rule: args.max_latency_ms !== undefined,
-            expansion_count: args.expansions?.length ?? 0,
-            problem_count: problems.length,
-            version_verified: verified,
-          },
-        };
-        if (problems.length > 0) {
-          return withMeta(
-            fail(
-              `The matchmaker configuration has ${problems.length} problem${problems.length === 1 ? '' : 's'}; fix all of them before uploading:\n- ` +
-                problems.join('\n- ') +
-                `\n\nDraft config:\n${JSON.stringify(mmConfig, null, 2)}`,
-              'VALIDATION_FAILED'
-            ),
-            facts
-          );
-        }
-
-        return withMeta(ok({
-          config: mmConfig,
-          cautions: cautions.length ? cautions : undefined,
-          next_steps: [
-            'Write config to matchmaker-config.json in the project.',
-            `The developer uploads it in the dashboard (${DASHBOARD_URL}, Matchmaker page, Create Matchmaker) and waits for it to show as ready. The free tier runs on a shared test cluster for up to 3 hours per restart.`,
-            'The dashboard then shows the matchmaker API URL and auth token. Each game client calls POST {api_url}/tickets ' +
-              `with header "Authorization: <auth token>" and profile "${args.profile_name}", then polls GET {api_url}/tickets/{id} (same header) every few seconds. ` +
-              'The status goes SEARCHING, then MATCH_FOUND, then HOST_ASSIGNED; at HOST_ASSIGNED, connect to assignment.fqdn on the external port in assignment.ports (e.g. assignment.ports.gameport.external, keyed by the port name of the app version). ' +
-              'DELETE {api_url}/tickets/{id} cancels a search.',
-            'Parties that must land in the same match use the group API instead (POST {api_url}/groups, then memberships for the other players; see the matchmaker API docs on the dashboard). ' +
-              '/memberships endpoints belong to groups only: a plain ticket is polled at /tickets/{id}.',
-            'Browser and Node.js clients can use the Edgegap JS SDK (npm @edgegap/sdk, GroupAgent: a group of one per player) instead of these calls: it polls, retries 429/5xx and cancels, and getConnectionUrl() gives the wss:// URL. The engine skills (edgegap-threejs, edgegap-colyseus, edgegap-unity...) have ready Find Match clients and a headless e2e test.',
-            'That auth token is safe to ship in game clients: it grants no access to the Edgegap API.',
-            args.allowed_cors_origins?.length
-              ? `Browser clients are allowed from: ${args.allowed_cors_origins.join(', ')}. Add any other origin the game is served from (each staging or production URL) before uploading.`
-              : 'If game clients run in a browser (WebGL), set allowed_cors_origins to the origin of every page that serves the game, including http://localhost:<port> for local testing, or browsers will block the matchmaker calls.',
-          ],
-        }), facts);
+    async ({ status, search, page, limit }) =>
+      guard(auth, async () => {
+        const res = await client.listMatchmakers({ status: status?.join(','), search, page, limit });
+        return managedPageResult(res, 'matchmakers', 'edgegap_create_matchmaker');
       })
   );
+
+  tool(
+    'edgegap_get_matchmaker',
+    {
+      title: 'Get a matchmaker',
+      description:
+        'Get one matchmaker: its status, desired state, tier, location, version, configuration, and when a ' +
+        'free-tier one stops on its own (auto_stop_at).',
+      inputSchema: { id: matchmakerIdParam },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ id }) => guarded(auth, MANAGED_NOT_FOUND.matchmaker, async () => ok(await client.getMatchmaker(id)))
+  );
+
+  tool(
+    'edgegap_list_matchmaker_templates',
+    {
+      title: 'List matchmaker templates',
+      description:
+        'List the matchmaker configuration templates, or get one with template_id. A template holds a ' +
+        'complete configuration for its service_version, and the placeholders to replace (paths in the ' +
+        'configuration, each with what to put there). Start a new matchmaker\'s configuration from one.',
+      inputSchema: {
+        template_id: z.string().optional().describe('A template ID from the list, e.g. "simple". Left out, all templates are listed.'),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ template_id }) =>
+      guard(auth, async () => {
+        if (template_id === undefined) return ok({ templates: (await client.listMatchmakerTemplates()).data ?? [] });
+        return ok(await client.getMatchmakerTemplate(template_id));
+      }, MANAGED_NOT_FOUND.template)
+  );
+
+  tool(
+    'edgegap_list_matchmaker_locations',
+    {
+      title: 'List matchmaker locations',
+      description:
+        'List the locations a paid-tier matchmaker can run in. A free-tier matchmaker runs on a shared ' +
+        'cluster and takes no location.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async () => guard(auth, async () => ok({ locations: (await client.listMatchmakerLocations()).data ?? [] }))
+  );
+
+  tool(
+    'edgegap_get_matchmaker_openapi',
+    {
+      title: 'Get a running matchmaker\'s OpenAPI document',
+      description:
+        'Get the OpenAPI document a running matchmaker serves: the routes game clients and servers call ' +
+        '(tickets, groups, backfills) with their exact shapes, for its version and configuration.',
+      inputSchema: { id: matchmakerIdParam },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ id }) => guarded(auth, MANAGED_NOT_FOUND.matchmaker, async () => ok(await client.getMatchmakerOpenApi(id)))
+  );
+
+  if (mutating) {
+    // ------------------------------------------------- matchmakers (writes) ----
+
+    tool(
+      'edgegap_create_matchmaker',
+      {
+        title: 'Create a matchmaker',
+        description:
+          'Create a matchmaker, stopped: start it with edgegap_start_matchmaker. Its configuration comes from a ' +
+          'template (edgegap_list_matchmaker_templates) with the placeholders replaced, for the template\'s ' +
+          'service_version. A paid tier runs on its own cluster in a location and costs more; the free tier ' +
+          'runs on a shared cluster and stops on its own after a while.',
+        inputSchema: {
+          name: z.string().min(1).describe('Name, unique in the organization.'),
+          description: z.string().max(200).optional().describe('Plain text, at most 200 characters, no line breaks.'),
+          config: managedConfigParam,
+          service_version: managedVersionParam,
+          tier: managedTier,
+          location: managedLocationParam('edgegap_list_matchmaker_locations'),
+          dry_run: managedDryRunParam,
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      },
+      async ({ name, description, config: mmConfig, service_version, tier, location, dry_run }) =>
+        guard(auth, async () => {
+          assertMatchmakerAppsAllowed(config, mmConfig);
+          const body = { name, description: description ?? '', config: mmConfig, tier, location: location ? { id: location } : null, service_version };
+          if (dry_run) return managedDryRun(await managedCheck((c, d) => c.createMatchmaker(body, d)));
+          const created = await client.createMatchmaker(body);
+          return ok({ ...created, next_step: 'Created, stopped. Start it with edgegap_start_matchmaker.' });
+        })
+    );
+
+    tool(
+      'edgegap_update_matchmaker',
+      {
+        title: 'Update a stopped matchmaker',
+        description:
+          'Change a stopped matchmaker\'s name, description, configuration, service_version, tier or location. ' +
+          'Only the fields given change. A tier change can raise costs. Refused while it runs: stop it first, ' +
+          'or use edgegap_restart_matchmaker to apply a new configuration to a running one.',
+        inputSchema: {
+          id: matchmakerIdParam,
+          name: z.string().min(1).optional(),
+          description: z.string().max(200).optional().describe('Plain text, at most 200 characters. "" for none.'),
+          config: managedConfigParam.optional(),
+          service_version: managedVersionParam.optional(),
+          tier: managedTier.optional(),
+          location: managedLocationParam('edgegap_list_matchmaker_locations'),
+          dry_run: managedDryRunParam,
+        },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ id, location, config: mmConfig, dry_run, ...fields }) =>
+        guarded(auth, MANAGED_NOT_FOUND.matchmaker, async () => {
+          assertMatchmakerAppsAllowed(config, mmConfig);
+          const body = { ...fields, ...(mmConfig ? { config: mmConfig } : {}), ...(location !== undefined ? { location: location ? { id: location } : null } : {}) };
+          if (dry_run) return managedDryRun(await managedCheck((c, d) => c.updateMatchmaker(id, body, d)));
+          return ok(await client.updateMatchmaker(id, body));
+        })
+    );
+
+    tool(
+      'edgegap_start_matchmaker',
+      {
+        title: 'Start a matchmaker',
+        description:
+          'Start a stopped matchmaker. It goes through starting to running; follow it with ' +
+          'edgegap_get_matchmaker, then read its URL and token with edgegap_get_matchmaker_access.',
+        inputSchema: { id: matchmakerIdParam, dry_run: managedDryRunParam },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ id, dry_run }) =>
+        guarded(auth, MANAGED_NOT_FOUND.matchmaker, async () => {
+          if (dry_run) return managedDryRun(await managedCheck((c, d) => c.startMatchmaker(id, d)));
+          await client.startMatchmaker(id);
+          return ok({ id, result: 'starting', next_step: 'Call edgegap_get_matchmaker until status is running.' });
+        })
+    );
+
+    tool(
+      'edgegap_stop_matchmaker',
+      {
+        title: 'Stop a matchmaker',
+        description:
+          'Stop a running matchmaker. Stopping discards its tickets, groups and backfills. Without confirm: ' +
+          'true the result only previews it and nothing changes.',
+        inputSchema: { id: matchmakerIdParam, confirm: confirmParam, dry_run: managedDryRunParam },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ id, confirm, dry_run }) =>
+        guarded(auth, MANAGED_NOT_FOUND.matchmaker, async () => {
+          const send = (c: EdgegapClient, d: boolean) => c.stopMatchmaker(id, d);
+          if (dry_run) return managedDryRun(await managedCheck(send));
+          if (confirm !== true) return managedConfirmation('stop matchmaker', id, await managedCheck(send), 'Discards its tickets, groups and backfills.');
+          await send(client, false);
+          return ok({ id, result: 'stopping', next_step: 'Call edgegap_get_matchmaker until status is stopped.' });
+        })
+    );
+
+    tool(
+      'edgegap_restart_matchmaker',
+      {
+        title: 'Restart a matchmaker',
+        description:
+          'Restart a running matchmaker, with a new configuration for its current service_version when one is ' +
+          'given, or reloading the current one. Restarting discards its tickets, groups and backfills. Without ' +
+          'confirm: true the result only previews it and nothing changes.',
+        inputSchema: {
+          id: matchmakerIdParam,
+          config: managedConfigParam.optional().describe('New configuration for the current service_version. Left out, the current one is reloaded.'),
+          confirm: confirmParam,
+          dry_run: managedDryRunParam,
+        },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      },
+      async ({ id, config: mmConfig, confirm, dry_run }) =>
+        guarded(auth, MANAGED_NOT_FOUND.matchmaker, async () => {
+          assertMatchmakerAppsAllowed(config, mmConfig);
+          const send = (c: EdgegapClient, d: boolean) => c.restartMatchmaker(id, mmConfig ? { config: mmConfig } : {}, d);
+          if (dry_run) return managedDryRun(await managedCheck(send));
+          if (confirm !== true) return managedConfirmation('restart matchmaker', id, await managedCheck(send), 'Discards its tickets, groups and backfills.');
+          await send(client, false);
+          return ok({ id, result: 'restarting', next_step: 'Call edgegap_get_matchmaker until status is running.' });
+        })
+    );
+
+    tool(
+      'edgegap_delete_matchmaker',
+      {
+        title: 'Delete a stopped matchmaker',
+        description:
+          'Delete a stopped matchmaker. Refused while it runs: stop it first. Cannot be undone, so without ' +
+          'confirm: true the result only previews it and nothing changes.',
+        inputSchema: { id: matchmakerIdParam, confirm: confirmParam, dry_run: managedDryRunParam },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ id, confirm, dry_run }) =>
+        guarded(auth, MANAGED_NOT_FOUND.matchmaker, async () => {
+          const send = (c: EdgegapClient, d: boolean) => c.deleteMatchmaker(id, d);
+          if (dry_run) return managedDryRun(await managedCheck(send));
+          if (confirm !== true) return managedConfirmation('delete matchmaker', id, await managedCheck(send), 'Cannot be undone.');
+          await send(client, false);
+          return ok({ id, result: 'deleted' });
+        })
+    );
+
+    tool(
+      'edgegap_regenerate_matchmaker_tokens',
+      {
+        title: 'Replace a matchmaker\'s tokens',
+        description:
+          'Replace the token of a stopped matchmaker, for example after it leaked. Game clients and servers ' +
+          'holding the old token are refused once it runs again. Read the new one with ' +
+          'edgegap_get_matchmaker_access. Without confirm: true the result only previews it and nothing ' +
+          'changes.',
+        inputSchema: { id: matchmakerIdParam, confirm: confirmParam, dry_run: managedDryRunParam },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      },
+      async ({ id, confirm, dry_run }) =>
+        guarded(auth, MANAGED_NOT_FOUND.matchmaker, async () => {
+          const send = (c: EdgegapClient, d: boolean) => c.regenerateMatchmakerTokens(id, d);
+          if (dry_run) return managedDryRun(await managedCheck(send));
+          if (confirm !== true) return managedConfirmation('replace matchmaker tokens', id, await managedCheck(send), 'Game clients and servers with the old tokens are refused.');
+          return ok({ ...(await send(client, false)), next_step: 'Read the new tokens with edgegap_get_matchmaker_access.' });
+        })
+    );
+
+    // The tokens give no access to the Edgegap API, but the API reads them
+    // only with the write scope, so read-only mode leaves this out.
+    tool(
+      'edgegap_get_matchmaker_access',
+      {
+        title: 'Get a matchmaker\'s URL and tokens',
+        description:
+          'Get a matchmaker\'s URL and token. Game clients and game servers send the token to the matchmaker as ' +
+          'the whole Authorization header; it gives no access to the Edgegap API, so it can ship in a game ' +
+          'client. The URL is set only while the matchmaker is running.',
+        inputSchema: { id: matchmakerIdParam },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ id }) => guarded(auth, MANAGED_NOT_FOUND.matchmaker, async () => ok(await client.getMatchmakerAccess(id)))
+    );
+  }
+
+  // --------------------------------------------------- server browsers (reads) ----
+
+  const serverBrowserIdParam = z.string().uuid().describe('The server browser ID, from edgegap_list_server_browsers.');
+
+  tool(
+    'edgegap_list_server_browsers',
+    {
+      title: 'List server browsers',
+      description:
+        'List the organization\'s server browsers, with their status (stopped, starting, running, stopping, ' +
+        'restarting, error), tier, location and version. A server browser lists running game servers so ' +
+        'players can pick one to join and reserve a seat. Filter by status or by a search on name and ' +
+        'description.',
+      inputSchema: {
+        status: z.array(managedStatus).optional().describe('Only these statuses, e.g. ["running", "error"].'),
+        search: z.string().max(200).optional().describe('Text to find in the name or description.'),
+        page: z.number().int().min(1).optional().describe('Page, from 1. Default 1.'),
+        limit: z.number().int().min(1).max(100).optional().describe('Per page, 1 to 100. Default 10.'),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ status, search, page, limit }) =>
+      guard(auth, async () => {
+        const res = await client.listServerBrowsers({ status: status?.join(','), search, page, limit });
+        return managedPageResult(res, 'server browsers', 'edgegap_create_server_browser');
+      })
+  );
+
+  tool(
+    'edgegap_get_server_browser',
+    {
+      title: 'Get a server browser',
+      description:
+        'Get one server browser: its status, desired state, tier, location, version, configuration, and when ' +
+        'a free-tier one stops on its own (auto_stop_at).',
+      inputSchema: { id: serverBrowserIdParam },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ id }) => guarded(auth, MANAGED_NOT_FOUND.server_browser, async () => ok(await client.getServerBrowser(id)))
+  );
+
+  tool(
+    'edgegap_list_server_browser_templates',
+    {
+      title: 'List server browser templates',
+      description:
+        'List the server browser configuration templates, or get one with template_id. A template holds a ' +
+        'complete configuration for its service_version, and the placeholders to replace (paths in the ' +
+        'configuration, each with what to put there). Start a new server browser\'s configuration from one.',
+      inputSchema: {
+        template_id: z.string().optional().describe('A template ID from the list, e.g. "simple". Left out, all templates are listed.'),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ template_id }) =>
+      guard(auth, async () => {
+        if (template_id === undefined) return ok({ templates: (await client.listServerBrowserTemplates()).data ?? [] });
+        return ok(await client.getServerBrowserTemplate(template_id));
+      }, MANAGED_NOT_FOUND.template)
+  );
+
+  tool(
+    'edgegap_list_server_browser_locations',
+    {
+      title: 'List server browser locations',
+      description:
+        'List the locations a paid-tier server browser can run in. A free-tier server browser runs on a ' +
+        'shared cluster and takes no location.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async () => guard(auth, async () => ok({ locations: (await client.listServerBrowserLocations()).data ?? [] }))
+  );
+
+  tool(
+    'edgegap_get_server_browser_openapi',
+    {
+      title: 'Get a running server browser\'s OpenAPI document',
+      description:
+        'Get the OpenAPI document a running server browser serves: the routes game clients and servers call ' +
+        'with their exact shapes, for its version and configuration.',
+      inputSchema: { id: serverBrowserIdParam },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ id }) => guarded(auth, MANAGED_NOT_FOUND.server_browser, async () => ok(await client.getServerBrowserOpenApi(id)))
+  );
+
+  if (mutating) {
+    // ------------------------------------------------- server browsers (writes) ----
+
+    tool(
+      'edgegap_create_server_browser',
+      {
+        title: 'Create a server browser',
+        description:
+          'Create a server browser, stopped: start it with edgegap_start_server_browser. Its configuration ' +
+          'comes from a template (edgegap_list_server_browser_templates) with the placeholders replaced, for ' +
+          'the template\'s service_version. A paid tier runs on its own cluster in a location and costs more; ' +
+          'the free tier runs on a shared cluster and stops on its own after a while.',
+        inputSchema: {
+          name: z.string().min(1).describe('Name, unique in the organization.'),
+          description: z.string().max(200).optional().describe('Plain text, at most 200 characters, no line breaks.'),
+          config: managedConfigParam,
+          service_version: managedVersionParam,
+          tier: managedTier,
+          location: managedLocationParam('edgegap_list_server_browser_locations'),
+          dry_run: managedDryRunParam,
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      },
+      async ({ name, description, config: sbConfig, service_version, tier, location, dry_run }) =>
+        guard(auth, async () => {
+          const body = { name, description: description ?? '', config: sbConfig, tier, location: location ? { id: location } : null, service_version };
+          if (dry_run) return managedDryRun(await managedCheck((c, d) => c.createServerBrowser(body, d)));
+          const created = await client.createServerBrowser(body);
+          return ok({ ...created, next_step: 'Created, stopped. Start it with edgegap_start_server_browser.' });
+        })
+    );
+
+    tool(
+      'edgegap_update_server_browser',
+      {
+        title: 'Update a stopped server browser',
+        description:
+          'Change a stopped server browser\'s name, description, configuration, service_version, tier or ' +
+          'location. Only the fields given change. A tier change can raise costs. Refused while it runs: stop ' +
+          'it first, or use edgegap_restart_server_browser to apply a new configuration to a running one.',
+        inputSchema: {
+          id: serverBrowserIdParam,
+          name: z.string().min(1).optional(),
+          description: z.string().max(200).optional().describe('Plain text, at most 200 characters. "" for none.'),
+          config: managedConfigParam.optional(),
+          service_version: managedVersionParam.optional(),
+          tier: managedTier.optional(),
+          location: managedLocationParam('edgegap_list_server_browser_locations'),
+          dry_run: managedDryRunParam,
+        },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ id, location, config: sbConfig, dry_run, ...fields }) =>
+        guarded(auth, MANAGED_NOT_FOUND.server_browser, async () => {
+          const body = { ...fields, ...(sbConfig ? { config: sbConfig } : {}), ...(location !== undefined ? { location: location ? { id: location } : null } : {}) };
+          if (dry_run) return managedDryRun(await managedCheck((c, d) => c.updateServerBrowser(id, body, d)));
+          return ok(await client.updateServerBrowser(id, body));
+        })
+    );
+
+    tool(
+      'edgegap_start_server_browser',
+      {
+        title: 'Start a server browser',
+        description:
+          'Start a stopped server browser. It goes through starting to running; follow it with ' +
+          'edgegap_get_server_browser, then read its URL and token with edgegap_get_server_browser_access.',
+        inputSchema: { id: serverBrowserIdParam, dry_run: managedDryRunParam },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ id, dry_run }) =>
+        guarded(auth, MANAGED_NOT_FOUND.server_browser, async () => {
+          if (dry_run) return managedDryRun(await managedCheck((c, d) => c.startServerBrowser(id, d)));
+          await client.startServerBrowser(id);
+          return ok({ id, result: 'starting', next_step: 'Call edgegap_get_server_browser until status is running.' });
+        })
+    );
+
+    tool(
+      'edgegap_stop_server_browser',
+      {
+        title: 'Stop a server browser',
+        description:
+          'Stop a running server browser. Stopping discards its server instances, slots and seat reservations. ' +
+          'Without confirm: true the result only previews it and nothing changes.',
+        inputSchema: { id: serverBrowserIdParam, confirm: confirmParam, dry_run: managedDryRunParam },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ id, confirm, dry_run }) =>
+        guarded(auth, MANAGED_NOT_FOUND.server_browser, async () => {
+          const send = (c: EdgegapClient, d: boolean) => c.stopServerBrowser(id, d);
+          if (dry_run) return managedDryRun(await managedCheck(send));
+          if (confirm !== true) return managedConfirmation('stop server browser', id, await managedCheck(send), 'Discards its server instances, slots and seat reservations.');
+          await send(client, false);
+          return ok({ id, result: 'stopping', next_step: 'Call edgegap_get_server_browser until status is stopped.' });
+        })
+    );
+
+    tool(
+      'edgegap_restart_server_browser',
+      {
+        title: 'Restart a server browser',
+        description:
+          'Restart a running server browser with its current configuration. Restarting discards its server ' +
+          'instances, slots and seat reservations; the URL and tokens are kept. Without confirm: true the result ' +
+          'only previews it and nothing changes.',
+        inputSchema: {
+          id: serverBrowserIdParam,
+          confirm: confirmParam,
+          dry_run: managedDryRunParam,
+        },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      },
+      async ({ id, confirm, dry_run }) =>
+        guarded(auth, MANAGED_NOT_FOUND.server_browser, async () => {
+          const send = (c: EdgegapClient, d: boolean) => c.restartServerBrowser(id, d);
+          if (dry_run) return managedDryRun(await managedCheck(send));
+          if (confirm !== true) return managedConfirmation('restart server browser', id, await managedCheck(send), 'Discards its server instances, slots and seat reservations.');
+          await send(client, false);
+          return ok({ id, result: 'restarting', next_step: 'Call edgegap_get_server_browser until status is running.' });
+        })
+    );
+
+    tool(
+      'edgegap_delete_server_browser',
+      {
+        title: 'Delete a stopped server browser',
+        description:
+          'Delete a stopped server browser. Refused while it runs: stop it first. Cannot be undone, so without ' +
+          'confirm: true the result only previews it and nothing changes.',
+        inputSchema: { id: serverBrowserIdParam, confirm: confirmParam, dry_run: managedDryRunParam },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ id, confirm, dry_run }) =>
+        guarded(auth, MANAGED_NOT_FOUND.server_browser, async () => {
+          const send = (c: EdgegapClient, d: boolean) => c.deleteServerBrowser(id, d);
+          if (dry_run) return managedDryRun(await managedCheck(send));
+          if (confirm !== true) return managedConfirmation('delete server browser', id, await managedCheck(send), 'Cannot be undone.');
+          await send(client, false);
+          return ok({ id, result: 'deleted' });
+        })
+    );
+
+    tool(
+      'edgegap_regenerate_server_browser_tokens',
+      {
+        title: 'Replace a server browser\'s tokens',
+        description:
+          'Replace the client and server tokens of a stopped server browser, for example after one leaked. Game ' +
+          'clients and servers holding the old tokens are refused once it runs again. Read the new ones with ' +
+          'edgegap_get_server_browser_access. Without confirm: true the result only previews it and nothing ' +
+          'changes.',
+        inputSchema: { id: serverBrowserIdParam, confirm: confirmParam, dry_run: managedDryRunParam },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      },
+      async ({ id, confirm, dry_run }) =>
+        guarded(auth, MANAGED_NOT_FOUND.server_browser, async () => {
+          const send = (c: EdgegapClient, d: boolean) => c.regenerateServerBrowserTokens(id, d);
+          if (dry_run) return managedDryRun(await managedCheck(send));
+          if (confirm !== true) return managedConfirmation('replace server browser tokens', id, await managedCheck(send), 'Game clients and servers with the old tokens are refused.');
+          return ok({ ...(await send(client, false)), next_step: 'Read the new tokens with edgegap_get_server_browser_access.' });
+        })
+    );
+
+    // The tokens give no access to the Edgegap API, but the API reads them
+    // only with the write scope, so read-only mode leaves this out.
+    tool(
+      'edgegap_get_server_browser_access',
+      {
+        title: 'Get a server browser\'s URL and tokens',
+        description:
+          'Get a server browser\'s URL and tokens. client_token is for game clients and only reaches the monitor ' +
+          'and seat reservation routes, so it can ship in a game client. server_token is for game servers and ' +
+          'reaches every route. Neither gives access to the Edgegap API. The URL is set only while it is ' +
+          'running.',
+        inputSchema: { id: serverBrowserIdParam },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ id }) => guarded(auth, MANAGED_NOT_FOUND.server_browser, async () => ok(await client.getServerBrowserAccess(id)))
+    );
+  }
 
   registerSkills(server, tool, config, options);
   if (options.support) registerSupportTools(tool, options.support);
@@ -4884,7 +5439,6 @@ const TOKENLESS_TOOLS = [
   'edgegap_get_skill',
   'edgegap_generate_dockerfile',
   'edgegap_validate_server_config',
-  'edgegap_build_matchmaker_config (without the version check)',
 ];
 
 /** OAuth mode adds the registry tool: sign-in hands out no registry credentials, so it answers the push steps. */
