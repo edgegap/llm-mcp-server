@@ -192,7 +192,7 @@ try {
   check('initialize: 200 signed out, OAuth instructions', init.status === 200 && /signs in with Edgegap/.test(init.json?.result?.instructions ?? ''), `${init.status}`);
   const list = await w.post('tools/list', {});
   const names = (list.json?.result?.tools ?? []).map((t) => t.name);
-  check('tools/list: 200 signed out, 43 tools, every relay tool hidden', list.status === 200 && names.length === 43 && names.includes('edgegap_open_ticket') && names.includes('edgegap_ask_support') && names.includes('edgegap_search_docs') && names.includes('edgegap_deploy') && names.includes('edgegap_get_registry_credentials') && !names.some((n) => n.includes('relay')), `${list.status} ${names.length}`);
+  check('tools/list: 200 signed out, 68 tools, every relay tool hidden', list.status === 200 && names.length === 68 && names.includes('edgegap_open_ticket') && names.includes('edgegap_ask_support') && names.includes('edgegap_search_docs') && names.includes('edgegap_deploy') && names.includes('edgegap_get_registry_credentials') && !names.some((n) => n.includes('relay')), `${list.status} ${names.length}`);
   const schemes = Object.fromEntries((list.json?.result?.tools ?? []).map((t) => [t.name, JSON.stringify(t._meta?.securitySchemes)]));
   check('tools/list: every tool declares _meta.securitySchemes', Object.values(schemes).every((x) => x !== undefined) && schemes.edgegap_generate_dockerfile === '[{"type":"noauth"}]' && schemes.edgegap_create_app === '[{"type":"oauth2","scopes":["apps:read","apps:write","deployments:read","locations:read","registry:read"]}]', `${schemes.edgegap_generate_dockerfile} ${schemes.edgegap_create_app}`);
   const dockerfile = await w.post('tools/call', { name: 'edgegap_generate_dockerfile', arguments: { engine: 'godot', server_binary: 'server.x86_64' } });
@@ -248,7 +248,7 @@ try {
     w.post(method, { ...params, _meta: envelope }, { 'MCP-Protocol-Version': MODERN, 'Mcp-Method': method, ...(name ? { 'Mcp-Name': name } : {}), ...headers });
   const modernList = await modern('tools/list', {});
   const modernNames = (modernList.json?.result?.tools ?? []).map((t) => t.name);
-  check('tools/list signed out: 200, the same 43 tools', modernList.status === 200 && modernNames.length === 43 && !modernNames.some((n) => n.includes('relay')), `${modernList.status} ${JSON.stringify(modernList.json).slice(0, 300)}`);
+  check('tools/list signed out: 200, the same 68 tools', modernList.status === 200 && modernNames.length === 68 && !modernNames.some((n) => n.includes('relay')), `${modernList.status} ${JSON.stringify(modernList.json).slice(0, 300)}`);
   check('  tools/list results are cached privately, if at all', modernList.json?.result?.cacheScope === 'private', JSON.stringify(modernList.json?.result && Object.fromEntries(Object.entries(modernList.json.result).filter(([k]) => k !== 'tools'))));
   const modernSignedOut = await modern('tools/call', { name: 'edgegap_list_apps', arguments: {} }, 'edgegap_list_apps');
   check('an account tool signed out: 401 missing_token with the sign-in scopes', modernSignedOut.status === 401 && modernSignedOut.json?.error === 'missing_token' && modernSignedOut.headers.get('www-authenticate') === `Bearer scope="apps:read deployments:read locations:read registry:read", resource_metadata="${METADATA_URL}"`, modernSignedOut.headers.get('www-authenticate'));

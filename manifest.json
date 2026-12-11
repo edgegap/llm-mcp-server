@@ -2,9 +2,9 @@
   "manifest_version": "0.3",
   "name": "edgegap-mcp",
   "display_name": "Edgegap",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "description": "Deploy and run multiplayer game servers on Edgegap from Claude: dedicated servers, matchmaking, relays and the Edgegap agent skills.",
-  "long_description": "The Edgegap MCP server, running on your own computer. Check a server Dockerfile, push the image, create the app version, deploy dedicated game servers near your players, read their logs and metrics, build a matchmaker config, and load the Edgegap agent skills (Unity, NGO, FishNet, PurrNet, Photon Fusion, Unreal, Godot, Colyseus, Nakama, PlayFab, Three.js, Manus). Guardrails: dry_run on every write tool, a cap on agent deployments, a max_duration ceiling, refusal of \"latest\" image tags and of the API token in containers, and the token scrubbed from every result. Your token stays on this computer and is sent only to api.edgegap.com.",
+  "long_description": "The Edgegap MCP server, running on your own computer. Check a server Dockerfile, push the image, create the app version, deploy dedicated game servers near your players, read their logs and metrics, run matchmakers and server browsers, and load the Edgegap agent skills (Unity, NGO, FishNet, PurrNet, Photon Fusion, Unreal, Godot, Colyseus, Nakama, PlayFab, Three.js, Manus). Guardrails: dry_run on every write tool, a cap on agent deployments, a max_duration ceiling, refusal of \"latest\" image tags and of the API token in containers, and the token scrubbed from every result. Your token stays on this computer and is sent only to api.edgegap.com.",
   "author": {
     "name": "Edgegap",
     "url": "https://edgegap.com"
@@ -92,10 +92,6 @@
       "description": "Add a player to a relay session"
     },
     {
-      "name": "edgegap_build_matchmaker_config",
-      "description": "Build a basic matchmaker configuration"
-    },
-    {
       "name": "edgegap_context",
       "description": "Show this Edgegap MCP server's configuration"
     },
@@ -112,12 +108,20 @@
       "description": "Register an S3-compatible bucket for container log export"
     },
     {
+      "name": "edgegap_create_matchmaker",
+      "description": "Create a matchmaker"
+    },
+    {
       "name": "edgegap_create_pull_profile",
       "description": "Copy files from a bucket into containers at boot"
     },
     {
       "name": "edgegap_create_relay_session",
       "description": "Create a relay session (host-client games only)"
+    },
+    {
+      "name": "edgegap_create_server_browser",
+      "description": "Create a server browser"
     },
     {
       "name": "edgegap_delete_app",
@@ -128,12 +132,20 @@
       "description": "Delete one application version"
     },
     {
+      "name": "edgegap_delete_matchmaker",
+      "description": "Delete a stopped matchmaker"
+    },
+    {
       "name": "edgegap_delete_registry_tag",
       "description": "Delete one image tag from the Edgegap registry"
     },
     {
       "name": "edgegap_delete_relay_session",
       "description": "Delete a relay session"
+    },
+    {
+      "name": "edgegap_delete_server_browser",
+      "description": "Delete a stopped server browser"
     },
     {
       "name": "edgegap_deploy",
@@ -160,6 +172,18 @@
       "description": "Get CPU, memory and network use of a deployment"
     },
     {
+      "name": "edgegap_get_matchmaker",
+      "description": "Get a matchmaker"
+    },
+    {
+      "name": "edgegap_get_matchmaker_access",
+      "description": "Get a matchmaker's URL and tokens"
+    },
+    {
+      "name": "edgegap_get_matchmaker_openapi",
+      "description": "Get a running matchmaker's OpenAPI document"
+    },
+    {
       "name": "edgegap_fleet_health",
       "description": "Summarise the health of running deployments"
     },
@@ -178,6 +202,18 @@
     {
       "name": "edgegap_get_relay_session",
       "description": "Get a relay session"
+    },
+    {
+      "name": "edgegap_get_server_browser",
+      "description": "Get a server browser"
+    },
+    {
+      "name": "edgegap_get_server_browser_access",
+      "description": "Get a server browser's URL and tokens"
+    },
+    {
+      "name": "edgegap_get_server_browser_openapi",
+      "description": "Get a running server browser's OpenAPI document"
     },
     {
       "name": "edgegap_get_skill",
@@ -220,6 +256,18 @@
       "description": "List where servers can run"
     },
     {
+      "name": "edgegap_list_matchmaker_locations",
+      "description": "List matchmaker locations"
+    },
+    {
+      "name": "edgegap_list_matchmaker_templates",
+      "description": "List matchmaker templates"
+    },
+    {
+      "name": "edgegap_list_matchmakers",
+      "description": "List matchmakers"
+    },
+    {
       "name": "edgegap_list_ping_beacons",
       "description": "List ping beacons"
     },
@@ -232,20 +280,64 @@
       "description": "List relay sessions"
     },
     {
+      "name": "edgegap_list_server_browser_locations",
+      "description": "List server browser locations"
+    },
+    {
+      "name": "edgegap_list_server_browser_templates",
+      "description": "List server browser templates"
+    },
+    {
+      "name": "edgegap_list_server_browsers",
+      "description": "List server browsers"
+    },
+    {
       "name": "edgegap_list_skills",
       "description": "List the Edgegap agent skills"
+    },
+    {
+      "name": "edgegap_regenerate_matchmaker_tokens",
+      "description": "Replace a matchmaker's tokens"
+    },
+    {
+      "name": "edgegap_regenerate_server_browser_tokens",
+      "description": "Replace a server browser's tokens"
     },
     {
       "name": "edgegap_report_deployment",
       "description": "Report a deployment to Edgegap"
     },
     {
+      "name": "edgegap_restart_matchmaker",
+      "description": "Restart a matchmaker"
+    },
+    {
+      "name": "edgegap_restart_server_browser",
+      "description": "Restart a server browser"
+    },
+    {
       "name": "edgegap_revoke_relay_user",
       "description": "Remove a player from a relay session"
     },
     {
+      "name": "edgegap_start_matchmaker",
+      "description": "Start a matchmaker"
+    },
+    {
+      "name": "edgegap_start_server_browser",
+      "description": "Start a server browser"
+    },
+    {
       "name": "edgegap_stop_deployment",
       "description": "Stop a deployment"
+    },
+    {
+      "name": "edgegap_stop_matchmaker",
+      "description": "Stop a matchmaker"
+    },
+    {
+      "name": "edgegap_stop_server_browser",
+      "description": "Stop a server browser"
     },
     {
       "name": "edgegap_tag_deployment",
@@ -258,6 +350,14 @@
     {
       "name": "edgegap_update_app_version",
       "description": "Update an application version"
+    },
+    {
+      "name": "edgegap_update_matchmaker",
+      "description": "Update a stopped matchmaker"
+    },
+    {
+      "name": "edgegap_update_server_browser",
+      "description": "Update a stopped server browser"
     },
     {
       "name": "edgegap_update_skills",

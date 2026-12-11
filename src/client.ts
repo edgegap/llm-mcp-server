@@ -123,6 +123,7 @@ export function retryDelayMs(err: unknown): number | undefined {
 }
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+type ApiVersion = 'v1' | 'v2' | 'v3';
 
 export class EdgegapClient {
   /**
@@ -167,7 +168,7 @@ export class EdgegapClient {
    */
   private async request<T>(
     method: Method,
-    version: 'v1' | 'v2',
+    version: ApiVersion,
     path: string,
     options: { body?: unknown; query?: Record<string, string | number | undefined> } = {}
   ): Promise<T> {
@@ -184,10 +185,11 @@ export class EdgegapClient {
 
   private async send<T>(
     method: Method,
-    version: 'v1' | 'v2',
+    version: ApiVersion,
     path: string,
     options: { body?: unknown; query?: Record<string, string | number | undefined> } = {}
   ): Promise<T> {
+    // v1 and v3 paths carry their own prefix; v2 paths don't.
     const base = version === 'v2' ? this.config.baseUrlV2 : this.config.baseUrlV1;
     const url = new URL(base + path);
 
@@ -263,12 +265,15 @@ export class EdgegapClient {
       // re-prompts instead of failing repeatedly against a revoked credential.
       if (response.status === 401) this.auth.invalidate();
 
-      const body = (parsed ?? {}) as { message?: string; details?: unknown; error?: unknown };
+      // v1 and v2 name the code `error`; v3 names it `code` and lists
+      // validation issues in `errors`.
+      const body = (parsed ?? {}) as { message?: string; details?: unknown; error?: unknown; code?: unknown; errors?: unknown };
+      const code = typeof body.error === 'string' ? body.error : typeof body.code === 'string' ? body.code : undefined;
       const apiError = new EdgegapApiError(
         response.status,
         redact(body.message ?? response.statusText, token),
-        body.details,
-        typeof body.error === 'string' ? body.error : undefined
+        body.details ?? body.errors,
+        code
       );
       apiError.retryAfterMs = parseRetryAfter(response.headers.get('retry-after'));
       throw apiError;
@@ -580,6 +585,210 @@ export class EdgegapClient {
       `/v1/relays/sessions/${encodeURIComponent(sessionId)}`
     );
   }
+
+  // --- Matchmakers (v3) -------------------------------------------------
+
+  listMatchmakers(query: ManagedInstanceQuery = {}) {
+    return this.request<ManagedPage>('GET', 'v3', '/v3/managed-services/matchmaking/instances', { query });
+  }
+
+  getMatchmaker(id: string) {
+    return this.request<ManagedInstance>('GET', 'v3', `/v3/managed-services/matchmaking/instances/${encodeURIComponent(id)}`);
+  }
+
+  createMatchmaker(body: ManagedInstanceBody, dryRun?: boolean) {
+    return this.request<ManagedWriteResult>('POST', 'v3', '/v3/managed-services/matchmaking/instances', { body, query: dryRunQuery(dryRun) });
+  }
+
+  updateMatchmaker(id: string, body: Partial<ManagedInstanceBody>, dryRun?: boolean) {
+    return this.request<ManagedWriteResult>('PATCH', 'v3', `/v3/managed-services/matchmaking/instances/${encodeURIComponent(id)}`, {
+      body,
+      query: dryRunQuery(dryRun),
+    });
+  }
+
+  deleteMatchmaker(id: string, dryRun?: boolean) {
+    return this.request<ManagedWriteResult>('DELETE', 'v3', `/v3/managed-services/matchmaking/instances/${encodeURIComponent(id)}`, {
+      query: dryRunQuery(dryRun),
+    });
+  }
+
+  startMatchmaker(id: string, dryRun?: boolean) {
+    return this.request<ManagedWriteResult>('POST', 'v3', `/v3/managed-services/matchmaking/instances/${encodeURIComponent(id)}/start`, {
+      query: dryRunQuery(dryRun),
+    });
+  }
+
+  stopMatchmaker(id: string, dryRun?: boolean) {
+    return this.request<ManagedWriteResult>('POST', 'v3', `/v3/managed-services/matchmaking/instances/${encodeURIComponent(id)}/stop`, {
+      query: dryRunQuery(dryRun),
+    });
+  }
+
+  restartMatchmaker(id: string, body: { config?: Record<string, unknown> }, dryRun?: boolean) {
+    return this.request<ManagedWriteResult>('POST', 'v3', `/v3/managed-services/matchmaking/instances/${encodeURIComponent(id)}/restart`, {
+      body,
+      query: dryRunQuery(dryRun),
+    });
+  }
+
+  regenerateMatchmakerTokens(id: string, dryRun?: boolean) {
+    return this.request<ManagedWriteResult>('POST', 'v3', `/v3/managed-services/matchmaking/instances/${encodeURIComponent(id)}/regenerate-tokens`, {
+      query: dryRunQuery(dryRun),
+    });
+  }
+
+  /** The instance's URL and tokens. Secrets: the tool hands them to the developer only. */
+  getMatchmakerAccess(id: string) {
+    return this.request<Record<string, unknown>>('GET', 'v3', `/v3/managed-services/matchmaking/instances/${encodeURIComponent(id)}/access`);
+  }
+
+  /** The running instance's own OpenAPI document. */
+  getMatchmakerOpenApi(id: string) {
+    return this.request<unknown>('GET', 'v3', `/v3/managed-services/matchmaking/instances/${encodeURIComponent(id)}/openapi`);
+  }
+
+  listMatchmakerLocations() {
+    return this.request<{ data?: ManagedLocation[] }>('GET', 'v3', '/v3/managed-services/matchmaking/locations');
+  }
+
+  listMatchmakerTemplates() {
+    return this.request<{ data?: ManagedTemplateSummary[] }>('GET', 'v3', '/v3/managed-services/matchmaking/templates');
+  }
+
+  getMatchmakerTemplate(templateId: string) {
+    return this.request<Record<string, unknown>>('GET', 'v3', `/v3/managed-services/matchmaking/templates/${encodeURIComponent(templateId)}`);
+  }
+
+  // --- Server browsers (v3) ---------------------------------------------
+
+  listServerBrowsers(query: ManagedInstanceQuery = {}) {
+    return this.request<ManagedPage>('GET', 'v3', '/v3/managed-services/server-browser/instances', { query });
+  }
+
+  getServerBrowser(id: string) {
+    return this.request<ManagedInstance>('GET', 'v3', `/v3/managed-services/server-browser/instances/${encodeURIComponent(id)}`);
+  }
+
+  createServerBrowser(body: ManagedInstanceBody, dryRun?: boolean) {
+    return this.request<ManagedWriteResult>('POST', 'v3', '/v3/managed-services/server-browser/instances', { body, query: dryRunQuery(dryRun) });
+  }
+
+  updateServerBrowser(id: string, body: Partial<ManagedInstanceBody>, dryRun?: boolean) {
+    return this.request<ManagedWriteResult>('PATCH', 'v3', `/v3/managed-services/server-browser/instances/${encodeURIComponent(id)}`, {
+      body,
+      query: dryRunQuery(dryRun),
+    });
+  }
+
+  deleteServerBrowser(id: string, dryRun?: boolean) {
+    return this.request<ManagedWriteResult>('DELETE', 'v3', `/v3/managed-services/server-browser/instances/${encodeURIComponent(id)}`, {
+      query: dryRunQuery(dryRun),
+    });
+  }
+
+  startServerBrowser(id: string, dryRun?: boolean) {
+    return this.request<ManagedWriteResult>('POST', 'v3', `/v3/managed-services/server-browser/instances/${encodeURIComponent(id)}/start`, {
+      query: dryRunQuery(dryRun),
+    });
+  }
+
+  stopServerBrowser(id: string, dryRun?: boolean) {
+    return this.request<ManagedWriteResult>('POST', 'v3', `/v3/managed-services/server-browser/instances/${encodeURIComponent(id)}/stop`, {
+      query: dryRunQuery(dryRun),
+    });
+  }
+
+  /** Restarts with the current configuration: a server browser restart takes no new one. */
+  restartServerBrowser(id: string, dryRun?: boolean) {
+    return this.request<ManagedWriteResult>('POST', 'v3', `/v3/managed-services/server-browser/instances/${encodeURIComponent(id)}/restart`, {
+      query: dryRunQuery(dryRun),
+    });
+  }
+
+  regenerateServerBrowserTokens(id: string, dryRun?: boolean) {
+    return this.request<ManagedWriteResult>('POST', 'v3', `/v3/managed-services/server-browser/instances/${encodeURIComponent(id)}/regenerate-tokens`, {
+      query: dryRunQuery(dryRun),
+    });
+  }
+
+  /** The instance's URL and tokens. Secrets: the tool hands them to the developer only. */
+  getServerBrowserAccess(id: string) {
+    return this.request<Record<string, unknown>>('GET', 'v3', `/v3/managed-services/server-browser/instances/${encodeURIComponent(id)}/access`);
+  }
+
+  /** The running instance's own OpenAPI document. */
+  getServerBrowserOpenApi(id: string) {
+    return this.request<unknown>('GET', 'v3', `/v3/managed-services/server-browser/instances/${encodeURIComponent(id)}/openapi`);
+  }
+
+  listServerBrowserLocations() {
+    return this.request<{ data?: ManagedLocation[] }>('GET', 'v3', '/v3/managed-services/server-browser/locations');
+  }
+
+  listServerBrowserTemplates() {
+    return this.request<{ data?: ManagedTemplateSummary[] }>('GET', 'v3', '/v3/managed-services/server-browser/templates');
+  }
+
+  getServerBrowserTemplate(templateId: string) {
+    return this.request<Record<string, unknown>>('GET', 'v3', `/v3/managed-services/server-browser/templates/${encodeURIComponent(templateId)}`);
+  }
+}
+
+// --- Managed services (v3): matchmakers and server browsers ----------------
+
+/** `?dry_run=true` when set: the API checks the write and changes nothing. */
+function dryRunQuery(dryRun: boolean | undefined): Record<string, string | undefined> {
+  return { dry_run: dryRun ? 'true' : undefined };
+}
+
+export type ManagedInstanceQuery = {
+  page?: number;
+  limit?: number;
+  /** Comma-separated statuses, e.g. "running,error". */
+  status?: string;
+  search?: string;
+};
+
+export interface ManagedInstanceBody {
+  name: string;
+  description: string;
+  config: Record<string, unknown>;
+  tier: string;
+  location: { id: string } | null;
+  service_version: string;
+}
+
+export interface ManagedInstance {
+  id: string;
+  name: string;
+  status: string;
+  desired_state?: string;
+  [key: string]: unknown;
+}
+
+export interface ManagedPage {
+  data?: ManagedInstance[];
+  pagination?: { page: number; limit: number; total_items: number; total_pages: number };
+}
+
+/** A write's result: the instance, or with dry_run the transition it would make. */
+export interface ManagedWriteResult {
+  warnings?: Array<{ category?: string; path?: string | null; code?: string; message?: string }>;
+  [key: string]: unknown;
+}
+
+export interface ManagedLocation {
+  id: string;
+  city?: string;
+  country?: string;
+  continent?: string;
+}
+
+export interface ManagedTemplateSummary {
+  id: string;
+  title?: string;
+  description?: string;
 }
 
 // --- Response shapes (only the fields the tools actually surface) ----------
