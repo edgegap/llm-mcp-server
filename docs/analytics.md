@@ -71,7 +71,6 @@ There are no OAuth events (`mcp_auth_started`/`completed`/`failed`): the hosted 
 | `edgegap_wait_for_deployment` | `outcome` (`ready`, `error`, `timeout`), `final_status`, `timeout_ms_configured`, `poll_count`, `request_id_hash` |
 | `edgegap_validate_server_config` | `validation_result` (`pass`, `fail`), `issue_count`, `error_count`, `warning_count`, `engine`, `checked_dockerfile` |
 | `edgegap_deploy`, `edgegap_stop_deployment` | `request_id_hash` (`req_` + 16 hex, a salted hash, so a deploy can be paired with its stop); deploy: `resources_override`; stop: `stop_result` (`stopped`, `already_stopped`, `not_running`) |
-| `edgegap_build_matchmaker_config` | `matchmaker_template` (`single_profile`), `team_count`, `has_latency_rule`, `expansion_count`, `problem_count`, `version_verified` |
 | `edgegap_get_registry_credentials` | `registry_status` (`credentials_returned`, `manual_steps_required`) |
 | `edgegap_create_app_version` | `registry_login_set` |
 | List tools | `item_count`; `result_state` (`empty`, `not_configured`, `not_found`, `not_ready`, `expired`) when the result was an empty state; `only_agent_deployments` on `edgegap_list_deployments` |
@@ -97,7 +96,7 @@ There are no OAuth events (`mcp_auth_started`/`completed`/`failed`): the hosted 
 | `UPSTREAM_ERROR` | 5xx. |
 | `TIMEOUT`, `NETWORK` | No response from the API. |
 | `DEPLOYMENT_FAILED` | `edgegap_wait_for_deployment` saw the deployment fail. |
-| `VALIDATION_FAILED` | Bad arguments, or a tool's own input check (including matchmaker config problems). |
+| `VALIDATION_FAILED` | Bad arguments, or a tool's own input check. |
 | `GUARDRAIL_REFUSED` | A guardrail refused the call (token in an env var, `latest` tag, deployment cap, wildcard stop). |
 | `INTERNAL` | Anything else. |
 

@@ -4,8 +4,9 @@
  *
  * Exposes curated tools covering the path from "I have a headless server
  * build" to "players are connected to it" — Dockerfile checks, registry push,
- * deploy, relays for peer-to-peer games, and a matchmaker config — so a coding
- * agent can take a developer through it without reading the API reference.
+ * deploy, relays for peer-to-peer games, matchmakers and server browsers —
+ * so a coding agent can take a developer through it without reading the API
+ * reference.
  *
  * Transport is stdio, which is what Claude Code, Cursor, Codex and VS Code use
  * for locally configured servers.

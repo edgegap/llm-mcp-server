@@ -60,12 +60,8 @@ if (process.env.LIVE_IP) {
   console.log('\n(skipped relay checks: set LIVE_IP)');
 }
 
-if (process.env.LIVE_APP && process.env.LIVE_VERSION) {
-  await call('matchmaker config + version lookup', 'edgegap_build_matchmaker_config', {
-    profile_name: 'live-check', application: process.env.LIVE_APP, version: process.env.LIVE_VERSION,
-    team_count: 1, min_team_size: 2, max_team_size: 2 });
-} else {
-  console.log('\n(skipped matchmaker check: set LIVE_APP and LIVE_VERSION)');
-}
+await call('matchmakers', 'edgegap_list_matchmakers', {});
+await call('matchmaker templates', 'edgegap_list_matchmaker_templates', {});
+await call('server browsers', 'edgegap_list_server_browsers', {});
 
 await c.close();

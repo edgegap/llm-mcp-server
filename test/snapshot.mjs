@@ -75,6 +75,9 @@ const CHANGES_EXISTING = [
   'edgegap_update_app', 'edgegap_update_app_version', 'edgegap_tag_deployment', 'edgegap_link_pull_profile',
   'edgegap_stop_deployment', 'edgegap_delete_registry_tag', 'edgegap_delete_app_version', 'edgegap_delete_app',
   'edgegap_delete_pull_profile', 'edgegap_delete_endpoint_storage',
+  'edgegap_update_matchmaker', 'edgegap_stop_matchmaker', 'edgegap_restart_matchmaker', 'edgegap_delete_matchmaker',
+  'edgegap_regenerate_matchmaker_tokens', 'edgegap_update_server_browser', 'edgegap_stop_server_browser',
+  'edgegap_restart_server_browser', 'edgegap_delete_server_browser', 'edgegap_regenerate_server_browser_tokens',
 ];
 for (const name of CHANGES_EXISTING) {
   const t = current.normal.tools.find((x) => x.name === name);

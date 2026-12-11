@@ -64,6 +64,34 @@
         ]
       }
     },
+    "matchmaker:read": {
+      "current_version": 1,
+      "versions": {
+        "1": [
+          "matchmaking.instance.get",
+          "matchmaking.instance.list",
+          "matchmaking.instance.openapi",
+          "matchmaking.location.list",
+          "matchmaking.template.get",
+          "matchmaking.template.list"
+        ]
+      }
+    },
+    "matchmaker:write": {
+      "current_version": 1,
+      "versions": {
+        "1": [
+          "matchmaking.instance.access",
+          "matchmaking.instance.create",
+          "matchmaking.instance.delete",
+          "matchmaking.instance.regenerate_tokens",
+          "matchmaking.instance.restart",
+          "matchmaking.instance.start",
+          "matchmaking.instance.stop",
+          "matchmaking.instance.update"
+        ]
+      }
+    },
     "registry:read": {
       "current_version": 1,
       "versions": {
@@ -77,6 +105,34 @@
       "versions": {
         "1": [
           "registry.tag.delete"
+        ]
+      }
+    },
+    "server_browser:read": {
+      "current_version": 1,
+      "versions": {
+        "1": [
+          "server_browser.instance.get",
+          "server_browser.instance.list",
+          "server_browser.instance.openapi",
+          "server_browser.location.list",
+          "server_browser.template.get",
+          "server_browser.template.list"
+        ]
+      }
+    },
+    "server_browser:write": {
+      "current_version": 1,
+      "versions": {
+        "1": [
+          "server_browser.instance.access",
+          "server_browser.instance.create",
+          "server_browser.instance.delete",
+          "server_browser.instance.regenerate_tokens",
+          "server_browser.instance.restart",
+          "server_browser.instance.start",
+          "server_browser.instance.stop",
+          "server_browser.instance.update"
         ]
       }
     },
@@ -268,6 +324,146 @@
       "method": "POST",
       "path": "/v2/private-fleets/deployments",
       "permission": "deployment.create"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/managed-services/matchmaking/instances",
+      "permission": "matchmaking.instance.list"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/managed-services/matchmaking/instances",
+      "permission": "matchmaking.instance.create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v3/managed-services/matchmaking/instances/{id:guid}",
+      "permission": "matchmaking.instance.delete"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/managed-services/matchmaking/instances/{id:guid}",
+      "permission": "matchmaking.instance.get"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v3/managed-services/matchmaking/instances/{id:guid}",
+      "permission": "matchmaking.instance.update"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/managed-services/matchmaking/instances/{id:guid}/access",
+      "permission": "matchmaking.instance.access"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/managed-services/matchmaking/instances/{id:guid}/openapi",
+      "permission": "matchmaking.instance.openapi"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/managed-services/matchmaking/instances/{id:guid}/regenerate-tokens",
+      "permission": "matchmaking.instance.regenerate_tokens"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/managed-services/matchmaking/instances/{id:guid}/restart",
+      "permission": "matchmaking.instance.restart"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/managed-services/matchmaking/instances/{id:guid}/start",
+      "permission": "matchmaking.instance.start"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/managed-services/matchmaking/instances/{id:guid}/stop",
+      "permission": "matchmaking.instance.stop"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/managed-services/matchmaking/locations",
+      "permission": "matchmaking.location.list"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/managed-services/matchmaking/templates",
+      "permission": "matchmaking.template.list"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/managed-services/matchmaking/templates/{template_id}",
+      "permission": "matchmaking.template.get"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/managed-services/server-browser/instances",
+      "permission": "server_browser.instance.list"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/managed-services/server-browser/instances",
+      "permission": "server_browser.instance.create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v3/managed-services/server-browser/instances/{id:guid}",
+      "permission": "server_browser.instance.delete"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/managed-services/server-browser/instances/{id:guid}",
+      "permission": "server_browser.instance.get"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v3/managed-services/server-browser/instances/{id:guid}",
+      "permission": "server_browser.instance.update"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/managed-services/server-browser/instances/{id:guid}/access",
+      "permission": "server_browser.instance.access"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/managed-services/server-browser/instances/{id:guid}/openapi",
+      "permission": "server_browser.instance.openapi"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/managed-services/server-browser/instances/{id:guid}/regenerate-tokens",
+      "permission": "server_browser.instance.regenerate_tokens"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/managed-services/server-browser/instances/{id:guid}/restart",
+      "permission": "server_browser.instance.restart"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/managed-services/server-browser/instances/{id:guid}/start",
+      "permission": "server_browser.instance.start"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/managed-services/server-browser/instances/{id:guid}/stop",
+      "permission": "server_browser.instance.stop"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/managed-services/server-browser/locations",
+      "permission": "server_browser.location.list"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/managed-services/server-browser/templates",
+      "permission": "server_browser.template.list"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/managed-services/server-browser/templates/{template_id}",
+      "permission": "server_browser.template.get"
     }
   ]
 }
