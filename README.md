@@ -553,8 +553,10 @@ npm run check-skills      # exit 1 if src/skills.generated.ts differs from the p
 When the API's OAuth scopes or route permissions change, refresh `spec/scope-catalogue.json` from the API's catalogue export and run `npm test`:
 
 ```bash
-npm run sync-scope-catalogue -- <path to the catalogue export>
+npm run sync-scope-catalogue -- <path to the catalogue export> --service <name> [--service <name>...]
 ```
+
+The export also lists internal services' routes: name with `--service` the services that serve the public API, and only their routes are kept. Without `--service` the script lists the services in the export.
 
 | Test | Covers |
 | --- | --- |

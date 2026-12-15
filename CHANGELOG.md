@@ -8,6 +8,7 @@ Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `
 - New tools: `edgegap_get_registry` (the registry's host, project and quota, or `not_configured`), `edgegap_create_registry` (safe to repeat), `edgegap_list_registry_credentials` (active sets by label, never their secrets) and `edgegap_delete_registry_credentials` (by id; an expired or deleted set is `not_found`, not an error).
 - Hosted server, Edgegap sign-in: `edgegap_get_registry_credentials` needs a sign-in with `registry:write`, as do creating the registry and deleting credentials; the two reads need `registry:read`. A sign-in without it is asked to approve it (step-up). The tool no longer works signed out, and `edgegap_context` no longer lists it among the tools that need no account.
 - A 429 from the registry routes gives the API's `Retry-After` and says to call once, not in a loop.
+- `npm run sync-scope-catalogue` takes `--service` for each service that serves the public API and keeps only their routes: the API's catalogue export also lists internal services' routes, which no tool calls.
 - `edgegap_create_app_version` and `edgegap_update_app_version` say never to use the short-lived push credentials as a version's registry login. Texts that sent agents to the dashboard for the Edgegap registry login now say images on registry.edgegap.com need none.
 
 ## 0.25.1

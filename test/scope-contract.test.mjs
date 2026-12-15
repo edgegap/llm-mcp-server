@@ -11,7 +11,7 @@
 //   directly or through the helper functions it calls.
 //
 // spec/scope-catalogue.json is generated from the API's catalogue export:
-//   npm run sync-scope-catalogue -- <path to the catalogue export>
+//   npm run sync-scope-catalogue -- <path to the catalogue export> --service <name>...
 // Refresh it whenever the API's scopes or route permissions change.
 //
 // Run with: node --test test/scope-contract.test.mjs (after npm run build)
