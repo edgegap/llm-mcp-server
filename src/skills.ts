@@ -48,12 +48,6 @@ export function findSkill(name: string): Skill | undefined {
  * agents' memories still use these names, so they keep resolving.
  */
 export const SKILL_ALIASES: Record<string, { skill: string; dir: string }> = {
-  'edgegap-chat-canvas': { skill: 'edgegap-vibe-coded', dir: 'guides/chat-canvas' },
-  'edgegap-grok': { skill: 'edgegap-vibe-coded', dir: 'guides/grok' },
-  'edgegap-fal': { skill: 'edgegap-vibe-coded', dir: 'guides/fal' },
-  'edgegap-manus': { skill: 'edgegap-vibe-coded', dir: 'guides/manus' },
-  'edgegap-html5': { skill: 'edgegap-threejs', dir: 'guides/html5' },
-  'edgegap-browser-wasm': { skill: 'edgegap-threejs', dir: 'guides/browser-wasm' },
   'edgegap-server-design': { skill: 'edgegap-containerize', dir: 'guides/server-design' },
   'edgegap-local-testing': { skill: 'edgegap-containerize', dir: 'guides/local-testing' },
   'edgegap-fusion-simplefps': { skill: 'edgegap-fusion', dir: 'guides/simplefps' },

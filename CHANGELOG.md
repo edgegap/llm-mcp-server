@@ -4,13 +4,13 @@ Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `
 
 ## 0.25.0
 
-Skills pack 0.51.0: 33 skills become 23, with nothing removed.
+Skills pack 0.51.0: four skills now live inside the skill that covers them (33 skills become 29), with nothing removed.
 
-- Ten skills now live inside the skill that covers their stack, as `guides/<name>/GUIDE.md`: `edgegap-chat-canvas`, `edgegap-grok`, `edgegap-fal` and `edgegap-manus` in `edgegap-vibe-coded`; `edgegap-html5` and `edgegap-browser-wasm` in `edgegap-threejs`; `edgegap-server-design` and `edgegap-local-testing` in `edgegap-containerize`; `edgegap-fusion-simplefps` in `edgegap-fusion`; `edgegap-eos-voice` in `edgegap-unreal`.
+- `edgegap-server-design` and `edgegap-local-testing` are guides in `edgegap-containerize`, `edgegap-fusion-simplefps` in `edgegap-fusion`, `edgegap-eos-voice` in `edgegap-unreal` (`guides/<name>/GUIDE.md`).
 - The old names keep working: `edgegap_get_skill` with an old name, and `edgegap-skill://<old name>/...` URIs, serve the guide and its files from the new skill, with a note naming the skill to load next time.
 - A guide served by `edgegap_get_skill` lists its own files, relative to its folder.
 - `edgegap_update_skills` reports hand-copied folders of a merged skill (and merged names in `installed_versions`) as `retired_skills`, with what holds them now: updating cannot fix them, so the developer deletes the folder and installs the new skill.
-- Server instructions route by the 20 remaining skill names (3,962 characters, was about 4,030, under Claude Code's 4,096 limit). One prompt per skill, so the ten old prompts are gone.
+- Server instructions: Simple FPS routes to `edgegap-fusion` and EOS voice chat to `edgegap-unreal`. One prompt per skill, so the four old prompts are gone.
 
 ## 0.24.0
 
