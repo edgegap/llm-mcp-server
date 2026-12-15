@@ -205,7 +205,7 @@ The local server runs on your machine with an API token instead of a sign-in. Le
 }
 ```
 
-Needs Node 18+. Pin a version in production (`@edgegap/mcp@0.25.1`) rather than floating on latest. Registered in the official MCP registry as `com.edgegap/mcp` (earlier versions are under `dev.edgegap/mcp`).
+Needs Node 18+. Pin a version in production (`@edgegap/mcp@0.26.0`) rather than floating on latest. Registered in the official MCP registry as `com.edgegap/mcp` (earlier versions are under `dev.edgegap/mcp`).
 
 Generate (and view) your API tokens in [Dashboard - User Settings / Tokens](https://app.edgegap.com/user-settings?tab=tokens).
 
@@ -308,7 +308,11 @@ Your agent picks the right tool from your request. You don't need to name them, 
 | --- | --- |
 | `edgegap_generate_dockerfile` | Writes a Dockerfile for your server build: your build folder, server binary or start script, ports, and launch arguments, with the right headless flags (Unity `-batchmode -nographics`, Godot `--headless`), a non-root user for Unreal, and matching ports. Lists anything it had to assume so your agent can confirm it. Works for Unity, Unreal Engine, Godot, and any other engine. |
 | `edgegap_validate_server_config` | Checks an existing Dockerfile, ports, resources, and image tag before you build. Catches ARM or Windows images (Edgegap runs `linux/amd64`), Unreal servers running as root, missing Unity `-batchmode -nographics`, servers bound to `localhost`, ports that don't match your netcode transport, and the `latest` tag. |
-| `edgegap_get_registry_credentials` ● | Returns push credentials for your private Edgegap container registry, with the exact `docker login`, build, and push commands. Edgegap only gives these to the Unity/Unreal plugins' quick-start token; with a regular API token, it tells your agent to ask you for the login from the dashboard's **Container Registry** page instead. |
+| `edgegap_get_registry` | Shows your private Edgegap container registry: the host to push to, your project, and the storage quota. Reports `not_configured` when your organization has none yet. |
+| `edgegap_create_registry` ● | Creates your organization's registry. Safe to repeat: an existing registry comes back unchanged. |
+| `edgegap_get_registry_credentials` ● | Issues push credentials for your registry, with the exact `docker login`, build, and push commands. Each set works for 24 hours and carries a `label` (your agent's session or machine; by default the MCP client name and the time) so you can tell them apart. Your agent deletes them once the push is confirmed. |
+| `edgegap_list_registry_credentials` | Lists the push credentials that have not expired, with their label and expiry. Secrets are never shown again. |
+| `edgegap_delete_registry_credentials` ● | Deletes one set of push credentials by id. Already expired or deleted credentials come back as `not_found`, not an error. |
 | `edgegap_list_registry_tags` | Confirms your image push landed before you register it. Takes the image name only, e.g. `my-game-server`: the project comes from your token. |
 | `edgegap_delete_registry_tag` ● | Deletes one tag, and the image it points to, to clean up old builds. One exact tag per call; `latest`, wildcards and lists are refused. Needs `confirm: true`. |
 
@@ -450,9 +454,9 @@ On the hosted endpoint, the tool needs access the connection doesn't have: appro
 
 Edgegap could not pull your container image. Check the repository, image name, and tag, and that the tag was pushed (ask your agent to list registry tags). For images in the Edgegap registry, the image name must include your project, e.g. `my-project/my-game-server`.
 
-### Registry Credentials Unavailable
+### Too Many Registry Credentials
 
-Edgegap only gives registry credentials to the quick-start token the Unity and Unreal plugins use, so with a regular API token your agent can't retrieve them and asks you instead. Copy the Project, Username and Token from the [dashboard](https://app.edgegap.com) under **Container Registry**, or push to another registry Edgegap can pull from (Docker Hub, GitHub, AWS ECR, GCP, GitLab). See [External Registries](https://docs.edgegap.com/docs/tools-and-integrations/docker/external-registries).
+Your organization can hold 100 push credentials that have not expired. When it does, `edgegap_get_registry_credentials` issues none and your agent lists them, so you can delete the ones nobody uses (their labels say whose they are). Credentials expire 24 hours after they are issued in any case. To push elsewhere, any registry Edgegap can pull from works (Docker Hub, GitHub, AWS ECR, GCP, GitLab): see [External Registries](https://docs.edgegap.com/docs/tools-and-integrations/docker/external-registries).
 
 ### "status": "empty" or "not_configured"
 
@@ -505,7 +509,7 @@ In OAuth mode the Worker:
 - answers `initialize`, `tools/list` and the tools that need no account without a sign-in, and a call to an account tool with 401 and `WWW-Authenticate: Bearer scope="...", resource_metadata="..."`, which makes the client start the sign-in;
 - serves its RFC 9728 metadata at `/.well-known/oauth-protected-resource/mcp` (and without the path);
 - verifies each access token against the issuer's JWKS (RS256, `typ: at+jwt`, a published `kid`, `iss`, `aud` containing its own `MCP_RESOURCE_URL`, `exp`, `nbf`) and forwards it unchanged to the API as `Authorization: Bearer` (why that isn't token passthrough: [worker/DECISION.md](worker/DECISION.md));
-- answers a tool the token's scopes don't cover with 403 `insufficient_scope` and the scopes to ask for (step-up), and lists only the tools whose API routes accept OAuth tokens, each with `_meta.securitySchemes`. The relay tools are not listed yet, and `edgegap_get_registry_credentials` answers the dashboard steps instead of credentials;
+- answers a tool the token's scopes don't cover with 403 `insufficient_scope` and the scopes to ask for (step-up), and lists only the tools whose API routes accept OAuth tokens, each with `_meta.securitySchemes`. The relay tools are not listed yet. Registry push credentials need `registry:write`, which a member's default sign-in does not include, so the first push asks the developer to approve it;
 - explains the API's refusals by their error code: reconnect the server, ask an owner or admin for more access, not available through sign-in, or retry shortly;
 - serves its [MCP Server Card](https://github.com/modelcontextprotocol/ext-server-card) at `/mcp/server-card` (`application/mcp-server-card+json`), the same card at `/.well-known/mcp.json` and `/.well-known/mcp/server-card.json`, and an AI Catalog naming it at `/.well-known/ai-catalog.json`. All are public, with CORS, an hour of caching and an ETag;
 - with `SUPPORT_AGENT_URL` set, redirects `/.well-known/agent-card.json` to the support agent's A2A agent card, and with the `SUPPORT_AGENT_KEY` secret too, registers `edgegap_search_docs`, `edgegap_ask_support` and `edgegap_open_ticket`. Those call the support agent with that service key and, when the developer is signed in, their access token in `X-Edgegap-User-Token`, which the support agent verifies to learn the organization and the person. Signed out, no token is sent.

@@ -12,10 +12,18 @@ function check(label, cond, detail = '') {
 
 // ------------------------------------------------------------- mock API ----
 const calls = [];
-let provisioned = false;
-// The wizard endpoints only accept the plugins' quick-start token; a regular
-// API token gets 403 from both (verified against the live API, 2026-10-08).
-let tokenType = 'regular';
+// The organization's registry: 'ready', 'none' (404) or 'creating' (409 on create).
+let registryState = 'ready';
+// What issuing credentials answers: 'ok', 'limit' (409), 'label' (422) or 'rate' (429).
+let issueMode = 'ok';
+let createRateLimited = false;
+const REGISTRY = { project: 'my-org-abc123', registry_host: 'registry.edgegap.com', quota_bytes: 3_000_000_000 };
+const NO_REGISTRY = { code: 'container_registry_not_found', message: 'Your organization has no container registry. Create it with POST /v3/container-registry.' };
+const RATE_LIMITED = { code: 'rate_limited', message: 'Too many requests. Retry after the delay in Retry-After.' };
+const ACTIVE_CREDENTIALS = [
+  { id: '3f9a1c2b4d5e6f70', username: 'user-3f9a1c2b4d5e6f70', created_at: '2026-12-14T14:30:00+00:00', expires_at: '2026-12-15T14:30:00+00:00', label: 'ci-runner-3 push' },
+  { id: '0123456789abcdef', username: 'user-0123456789abcdef', created_at: null, expires_at: '2026-12-15T18:00:00+00:00', label: null },
+];
 let relayPolls = 0;
 // The relay endpoints answer 403 for an organization without relays (live, 2026-10-22).
 let relayForbidden = false;
@@ -85,8 +93,8 @@ const mock = http.createServer((req, res) => {
   req.on('data', (c) => (body += c));
   req.on('end', () => {
     calls.push({ method: req.method, url: req.url, body: body ? JSON.parse(body) : undefined, auth: req.headers.authorization, ua: req.headers['user-agent'] });
-    const send = (status, data) => {
-      res.writeHead(status, { 'Content-Type': 'application/json' });
+    const send = (status, data, headers = {}) => {
+      res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
       res.end(data === undefined ? '' : JSON.stringify(data));
     };
     const { pathname } = new URL(req.url, 'http://x');
@@ -99,16 +107,31 @@ const mock = http.createServer((req, res) => {
         ? send(200, REGISTRY_IMAGES[image])
         : send(404, { message: `No image named ${image} found inside your project.` });
     }
+    const deleteCredentials = route.match(/^DELETE \/v3\/container-registry\/short-lived-credentials\/(.+)$/);
+    if (deleteCredentials) {
+      return deleteCredentials[1] === '3f9a1c2b4d5e6f70'
+        ? send(204)
+        : send(404, { code: 'short_lived_credentials_not_found', message: `Your organization has no short-lived registry credentials with ID ${deleteCredentials[1]}.` });
+    }
     switch (route) {
-      case 'GET /v1/wizard/registry-credentials':
-        if (tokenType !== 'quickstart') return send(403, { message: 'This token is not a quick start token' });
-        return provisioned
-          ? send(200, { registry_url: 'registry.edgegap.com', project: 'my-org-abc123', username: 'robot$my-org', token: 'reg-token-xyz' })
-          : send(404, { message: 'no registry project' });
-      case 'POST /v1/wizard/init-quick-start':
-        if (tokenType !== 'quickstart') return send(403, { message: 'This token is not a quick start token' });
-        provisioned = true;
-        return send(204);
+      case 'GET /v3/container-registry':
+        return registryState === 'ready' ? send(200, REGISTRY) : send(404, NO_REGISTRY);
+      case 'POST /v3/container-registry':
+        if (createRateLimited) return send(429, RATE_LIMITED, { 'Retry-After': '12' });
+        if (registryState === 'creating') return send(409, { code: 'container_registry_creation_in_progress', message: 'Another request is creating your organization\'s container registry.', details: null });
+        if (registryState === 'ready') return send(200, REGISTRY);
+        registryState = 'ready';
+        return send(201, REGISTRY);
+      case 'GET /v3/container-registry/short-lived-credentials':
+        return registryState === 'ready' ? send(200, { data: ACTIVE_CREDENTIALS }) : send(404, NO_REGISTRY);
+      case 'POST /v3/container-registry/short-lived-credentials': {
+        if (registryState !== 'ready') return send(404, NO_REGISTRY);
+        if (issueMode === 'limit') return send(409, { code: 'short_lived_credentials_limit_reached', message: 'Your organization holds the maximum number of active short-lived registry credentials.', details: null });
+        if (issueMode === 'label') return send(422, { code: 'validation_failed', message: 'Some values are refused (1 issue).', errors: [{ field: 'label' }] });
+        if (issueMode === 'rate') return send(429, RATE_LIMITED, { 'Retry-After': '30' });
+        const label = JSON.parse(body).label ?? null;
+        return send(201, { id: '3f9a1c2b4d5e6f70', username: 'user-3f9a1c2b4d5e6f70', secret: 'reg-secret-xyz', project: 'my-org-abc123', registry_host: 'registry.edgegap.com', expires_at: '2026-12-16T14:30:00+00:00', label });
+      }
       case 'POST /v1/relays/sessions':
         return send(200, { session_id: 'abc123-S', authorization_token: 111, status: 'Initializing', ready: false, linked: false, session_users: [] });
       case 'GET /v1/relays/sessions/abc123-S':
@@ -462,38 +485,105 @@ check('deploy tool describes an authoritative server, with no promotional wordin
 
 // ------------------------------------------------------------- registry ----
 console.log('\nregistry');
-// A regular API token: what almost every developer has.
+const credentialsCalls = () => calls.filter((x) => x.url.startsWith('/v3/'));
+let t;
 calls.length = 0;
 let res = await c.callTool({ name: 'edgegap_get_registry_credentials', arguments: { image_name: 'my-game-server', tag: 'build-42' } });
-let t = text(res);
-check('regular token: manual steps, not an error and not credentials', !res.isError && res.structuredContent?.status === 'manual_steps_required' && res.structuredContent?.credentials_returned === false && !res.structuredContent?.token);
-check('regular token: says why (quick-start only) and not to retry', /quick-start token/.test(t) && /Do not retry/.test(t));
-check('regular token: does not attempt provisioning', !calls.some((x) => x.url === '/v1/wizard/init-quick-start'));
-check('regular token: points to the dashboard Container Registry page', /Container Registry page/.test(t));
-check('regular token: gives the push commands for this image and tag', t.includes('registry.edgegap.com/<project>/my-game-server:build-42') && /--password-stdin/.test(t));
-check('regular token: offers other registries', /Docker Hub/.test(t) && /registry_username/.test(t));
-check('regular token: no misleading Edgegap API error text', !/Edgegap API 403/.test(t));
-
-// The plugins' quick-start token, project not provisioned yet.
-tokenType = 'quickstart';
-calls.length = 0;
-res = await c.callTool({ name: 'edgegap_get_registry_credentials', arguments: { image_name: 'my-game-server', tag: 'build-42' } });
 r = json(res);
-check('quick-start token: provisions via init-quick-start when credentials 404', calls.some((x) => x.url === '/v1/wizard/init-quick-start' && x.body?.source === 'mcp'));
-check('returns project/username/token', r.project === 'my-org-abc123' && r.username === 'robot$my-org' && r.token === 'reg-token-xyz');
+let issued = credentialsCalls();
+check('issues credentials with one POST to the v3 credentials route', issued.length === 1 && issued[0].method === 'POST' && issued[0].url === '/v3/container-registry/short-lived-credentials', JSON.stringify(issued));
+check('default label: the MCP client name and the UTC time, within 64 characters', /^newtools via MCP, \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/.test(issued[0]?.body?.label ?? '') && issued[0].body.label.length <= 64, issued[0]?.body?.label);
+check('returns project, username and the secret as token', r.project === 'my-org-abc123' && r.username === 'user-3f9a1c2b4d5e6f70' && r.token === 'reg-secret-xyz');
+check('returns the credentials id, expiry and label', r.credentials_id === '3f9a1c2b4d5e6f70' && r.expires_at === '2026-12-16T14:30:00+00:00' && r.label === issued[0]?.body?.label);
 check('image ref includes project and tag', r.image_ref === 'registry.edgegap.com/my-org-abc123/my-game-server:build-42');
 check('for_create_app_version carries no pull login (registry_profile covers it)', r.for_create_app_version && !('registry_username' in r.for_create_app_version) && !('registry_token' in r.for_create_app_version));
-check('login uses --password-stdin, token not on the command line', /--password-stdin/.test(r.commands.login) && !r.commands.login.includes('reg-token-xyz'));
+check('login uses --password-stdin, token not on the command line', /--password-stdin/.test(r.commands.login) && !r.commands.login.includes('reg-secret-xyz'));
 check('build targets linux/amd64', /--platform linux\/amd64/.test(r.commands.build));
 check('API token sent as "token <value>"', calls.every((x) => x.auth === 'token fake-api-token'));
 check('API token never in output', !text(res).includes('fake-api-token'));
+check('next step: list tags by image name only', /image_name "my-game-server", without the project/.test(r.next_step));
+check('next step: delete the credentials by id after the push, before create_app_version',
+  /edgegap_delete_registry_credentials \(id "3f9a1c2b4d5e6f70"\)/.test(r.next_step) && r.next_step.indexOf('edgegap_list_registry_tags') < r.next_step.indexOf('edgegap_delete_registry_credentials') && r.next_step.indexOf('edgegap_delete_registry_credentials') < r.next_step.indexOf('edgegap_create_app_version'));
+
+calls.length = 0;
+r = json(await c.callTool({ name: 'edgegap_get_registry_credentials', arguments: { label: 'alice-laptop push' } }));
+check('a given label is sent as is and returned', credentialsCalls()[0]?.body?.label === 'alice-laptop push' && r.label === 'alice-laptop push');
+for (const [why, bad] of [['empty', ''], ['65 characters', 'x'.repeat(65)], ['a line break', 'two\nlines'], ['a tab', 'a\tb'], ['a non-breaking space', 'a b'], ['a lone surrogate', 'a\ud800']]) {
+  calls.length = 0;
+  res = await c.callTool({ name: 'edgegap_get_registry_credentials', arguments: { label: bad } });
+  check(`label with ${why}: refused, nothing sent`, res.isError === true && /Refused/.test(text(res)) && calls.length === 0, text(res).slice(0, 120));
+}
+calls.length = 0;
+res = await c.callTool({ name: 'edgegap_get_registry_credentials', arguments: { label: '🎮'.repeat(64) } });
+check('label length counts code points: 64 emoji pass', !res.isError && credentialsCalls().length === 1, text(res).slice(0, 120));
 res = await c.callTool({ name: 'edgegap_get_registry_credentials', arguments: { tag: 'latest' } });
 check('rejects the "latest" tag', res.isError === true);
 res = await c.callTool({ name: 'edgegap_get_registry_credentials', arguments: { tag: ' LATEST ' } });
 check('rejects "latest" in any case or padding', res.isError === true && /Refused/.test(text(res)));
 
-check('next step tells the agent to list tags by image name only', /image_name "my-game-server", without the project/.test(r.next_step));
-tokenType = 'regular';
+registryState = 'none';
+res = await c.callTool({ name: 'edgegap_get_registry_credentials', arguments: {} });
+check('no registry (404): explained, points to edgegap_create_registry', res.isError === true && /no Edgegap container registry/.test(text(res)) && /edgegap_create_registry/.test(text(res)), text(res).slice(0, 200));
+registryState = 'ready';
+issueMode = 'limit';
+res = await c.callTool({ name: 'edgegap_get_registry_credentials', arguments: {} });
+check('limit reached (409): list them and delete unneeded ones', res.isError === true && /100/.test(text(res)) && /edgegap_list_registry_credentials/.test(text(res)) && /edgegap_delete_registry_credentials/.test(text(res)) && !/already exists/.test(text(res)), text(res).slice(0, 200));
+issueMode = 'label';
+res = await c.callTool({ name: 'edgegap_get_registry_credentials', arguments: { label: 'fine here' } });
+check('label refused by the API (422): explained as the label rule, not capacity', res.isError === true && /refused the label/.test(text(res)) && /64 printable/.test(text(res)) && !/allocate/.test(text(res)), text(res).slice(0, 200));
+issueMode = 'rate';
+calls.length = 0;
+res = await c.callTool({ name: 'edgegap_get_registry_credentials', arguments: {} });
+check('rate limited (429): wait Retry-After, call once, no loop; not retried', res.isError === true && /Wait 30 seconds/.test(text(res)) && /10 times per minute/.test(text(res)) && /Do not retry in a loop/.test(text(res)) && credentialsCalls().length === 1, text(res).slice(0, 200));
+issueMode = 'ok';
+calls.length = 0;
+r = json(await c.callTool({ name: 'edgegap_get_registry_credentials', arguments: { label: 'ci', dry_run: true } }));
+check('dry run: nothing sent, the request shown', calls.length === 0 && r.sent === false && r.requests?.[0]?.path === '/v3/container-registry/short-lived-credentials' && r.requests[0].body?.label === 'ci');
+
+console.log('\nregistry status and creation');
+r = json(await c.callTool({ name: 'edgegap_get_registry', arguments: {} }));
+check('get_registry: host, project and quota', r.status === 'ready' && r.registry_url === 'registry.edgegap.com' && r.project === 'my-org-abc123' && r.quota_gb === 3);
+registryState = 'none';
+res = await c.callTool({ name: 'edgegap_get_registry', arguments: {} });
+r = json(res);
+check('get_registry 404: a not_configured state pointing at create, not an error', !res.isError && r.status === 'not_configured' && /edgegap_create_registry/.test(r.next_step));
+calls.length = 0;
+r = json(await c.callTool({ name: 'edgegap_create_registry', arguments: {} }));
+check('create_registry 201: created', r.status === 'created' && r.project === 'my-org-abc123' && calls.filter((x) => x.method === 'POST').length === 1);
+r = json(await c.callTool({ name: 'edgegap_create_registry', arguments: {} }));
+check('create_registry 200: already_exists, unchanged', r.status === 'already_exists' && r.registry_url === 'registry.edgegap.com');
+registryState = 'creating';
+res = await c.callTool({ name: 'edgegap_create_registry', arguments: {} });
+r = json(res);
+check('create_registry 409: not_ready, check edgegap_get_registry shortly', !res.isError && r.status === 'not_ready' && /edgegap_get_registry/.test(r.next_step) && /loop/.test(r.next_step));
+registryState = 'ready';
+createRateLimited = true;
+res = await c.callTool({ name: 'edgegap_create_registry', arguments: {} });
+check('create_registry 429: wait Retry-After, no loop', res.isError === true && /Wait 12 seconds/.test(text(res)) && /5 times per minute/.test(text(res)) && /Do not retry in a loop/.test(text(res)), text(res).slice(0, 200));
+createRateLimited = false;
+
+console.log('\nregistry credentials list and delete');
+res = await c.callTool({ name: 'edgegap_list_registry_credentials', arguments: {} });
+r = json(res);
+check('list: id, username, label, created_at, expires_at', r.total === 2 && r.credentials[0].id === '3f9a1c2b4d5e6f70' && r.credentials[0].label === 'ci-runner-3 push' && r.credentials[0].created_at === '2026-12-14T14:30:00+00:00' && r.credentials[0].expires_at === '2026-12-15T14:30:00+00:00');
+check('list: null label and created_at are left out', r.credentials[1].label === undefined && r.credentials[1].created_at === undefined && r.credentials[1].username === 'user-0123456789abcdef');
+check('list: never shows a secret', !/secret/.test(JSON.stringify(r.credentials)));
+check('list: says to ask before deleting someone else\'s', /Ask the developer before deleting/.test(r.next_step));
+registryState = 'none';
+r = json(await c.callTool({ name: 'edgegap_list_registry_credentials', arguments: {} }));
+check('list 404: not_configured, empty', r.status === 'not_configured' && r.credentials.length === 0);
+registryState = 'ready';
+calls.length = 0;
+r = json(await c.callTool({ name: 'edgegap_delete_registry_credentials', arguments: { id: '3f9a1c2b4d5e6f70' } }));
+check('delete 204: deleted, one DELETE', r.status === 'deleted' && r.id === '3f9a1c2b4d5e6f70' && calls.filter((x) => x.method === 'DELETE' && x.url === '/v3/container-registry/short-lived-credentials/3f9a1c2b4d5e6f70').length === 1);
+res = await c.callTool({ name: 'edgegap_delete_registry_credentials', arguments: { id: 'ffffffffffffffff' } });
+r = json(res);
+check('delete 404: a not_found state (already gone or expired), not an error', !res.isError && r.status === 'not_found' && /already deleted or have expired/.test(r.next_step));
+for (const bad of ['3F9A1C2B4D5E6F70', '3f9a1c2b4d5e6f7', '3f9a1c2b4d5e6f70a', '../container-registry', 'user-3f9a1c2b4d5e6f70']) {
+  calls.length = 0;
+  res = await c.callTool({ name: 'edgegap_delete_registry_credentials', arguments: { id: bad } });
+  check(`delete id "${bad}": refused, nothing sent`, res.isError === true && calls.length === 0);
+}
 
 const tagCalls = () => calls.filter((x) => x.url.startsWith('/v1/container-registry/')).map((x) => new URL(x.url, 'http://x').pathname);
 calls.length = 0;
@@ -757,10 +847,10 @@ await c.close();
 console.log('\nread-only mode');
 const ro = await connect({ EDGEGAP_READ_ONLY: '1' });
 const names = (await ro.listTools()).tools.map((t) => t.name);
-for (const n of ['edgegap_get_registry_credentials', 'edgegap_create_relay_session', 'edgegap_authorize_relay_user', 'edgegap_delete_relay_session']) {
+for (const n of ['edgegap_get_registry_credentials', 'edgegap_create_registry', 'edgegap_delete_registry_credentials', 'edgegap_create_relay_session', 'edgegap_authorize_relay_user', 'edgegap_delete_relay_session']) {
   check(`${n} hidden`, !names.includes(n));
 }
-for (const n of ['edgegap_generate_dockerfile', 'edgegap_validate_server_config', 'edgegap_list_registry_tags', 'edgegap_get_relay_session', 'edgegap_list_matchmakers', 'edgegap_get_server_browser_openapi']) {
+for (const n of ['edgegap_generate_dockerfile', 'edgegap_validate_server_config', 'edgegap_list_registry_tags', 'edgegap_get_registry', 'edgegap_list_registry_credentials', 'edgegap_get_relay_session', 'edgegap_list_matchmakers', 'edgegap_get_server_browser_openapi']) {
   check(`${n} available`, names.includes(n));
 }
 for (const n of ['edgegap_create_matchmaker', 'edgegap_get_matchmaker_access', 'edgegap_regenerate_server_browser_tokens']) {
@@ -810,6 +900,9 @@ const dryCases = [
   ['edgegap_update_app_version', { application: 'my-game', version: 'build-42', is_active: false }, 'PATCH', '/v1/app/my-game/version/build-42'],
   ['edgegap_delete_registry_tag', { image_name: 'my-game-server', tag: 'build-41' }, 'DELETE', '/v1/container-registry/images/my-game-server/tags/build-41'],
   ['edgegap_revoke_relay_user', { session_id: 'abc123-S', user_authorization_token: 901 }, 'POST', '/v1/relays/sessions:revoke-user'],
+  ['edgegap_create_registry', {}, 'POST', '/v3/container-registry'],
+  ['edgegap_get_registry_credentials', { label: 'ci' }, 'POST', '/v3/container-registry/short-lived-credentials'],
+  ['edgegap_delete_registry_credentials', { id: '3f9a1c2b4d5e6f70' }, 'DELETE', '/v3/container-registry/short-lived-credentials/3f9a1c2b4d5e6f70'],
 ];
 for (const [name, args, method, path] of dryCases) {
   calls.length = 0;
@@ -1084,7 +1177,7 @@ for (const [label, name, args, field] of [
   calls.length = 0;
   res = await acall(name, args);
   t = text(res);
-  check(`${label}: refused, nothing sent`, res.isError && calls.length === 0 && t.includes(field) && /Container Registry page/.test(t) && /from the developer/.test(t), t.slice(0, 200));
+  check(`${label}: refused, nothing sent`, res.isError && calls.length === 0 && t.includes(field) && /registry.edgegap.com need no registry login/.test(t) && /from the developer/.test(t), t.slice(0, 200));
 }
 calls.length = 0;
 r = json(await acall('edgegap_update_app_version', { application: 'my-game', version: 'build-42', env: [{ key: 'NOTE', value: `${PLACEHOLDER} elsewhere` }] }));

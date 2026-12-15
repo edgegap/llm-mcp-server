@@ -125,6 +125,13 @@ const shapes = {
     ...page,
     tags: list({ tag: str, pushed: str, size_mb: num, digest: str }),
   },
+  getRegistry: { status: str, registry_url: str, project: str, quota_gb: num, next_step: str },
+  listRegistryCredentials: {
+    status: str,
+    total: num,
+    credentials: list({ id: str, username: str, label: str, created_at: str, expires_at: str }),
+    next_step: str,
+  },
   listRelaySessions: {
     ...page,
     sessions: list({ session_id: str, status: str, ready: bool, linked: bool, players: num, relay: str, error: str }),

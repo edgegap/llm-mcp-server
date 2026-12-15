@@ -2,6 +2,14 @@
 
 Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `mcp.edgegap.com`. Dates are npm publish dates. Versions merged but never published (0.5.8, 0.6.0, 0.8.0) shipped as part of the next release. Older entries are summarised from the commit history.
 
+## 0.26.0
+
+- `edgegap_get_registry_credentials` issues short-lived push credentials for every API token and for Edgegap sign-in, through the API's container registry routes. It used to work only with the Unity/Unreal plugins' quick-start token and answered everyone else with steps to copy the login from the dashboard. Each call issues a new set that the registry refuses 24 hours later; the result adds `credentials_id`, `expires_at` and `label`, and its `next_step` has the agent delete the set once `edgegap_list_registry_tags` confirms the push. New optional `label` names the set (the agent's session or machine; default: the MCP client name and the time), checked locally (1 to 64 printable characters) before anything is sent. New `dry_run`. No registry, the limit of 100 active sets, a refused label and the rate limit each get their own explanation.
+- New tools: `edgegap_get_registry` (the registry's host, project and quota, or `not_configured`), `edgegap_create_registry` (safe to repeat), `edgegap_list_registry_credentials` (active sets by label, never their secrets) and `edgegap_delete_registry_credentials` (by id; an expired or deleted set is `not_found`, not an error).
+- Hosted server, Edgegap sign-in: `edgegap_get_registry_credentials` needs a sign-in with `registry:write`, as do creating the registry and deleting credentials; the two reads need `registry:read`. A sign-in without it is asked to approve it (step-up). The tool no longer works signed out, and `edgegap_context` no longer lists it among the tools that need no account.
+- A 429 from the registry routes gives the API's `Retry-After` and says to call once, not in a loop.
+- `edgegap_create_app_version` and `edgegap_update_app_version` say never to use the short-lived push credentials as a version's registry login. Texts that sent agents to the dashboard for the Edgegap registry login now say images on registry.edgegap.com need none.
+
 ## 0.25.1
 
 - Server instructions: the golden path says the Edgegap Unity plugin does steps 1-3 (build, Dockerfile, push) for Unity projects, as `edgegap-unity` already does, so an agent that skips the skill no longer hand-writes a Unity Dockerfile.

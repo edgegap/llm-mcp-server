@@ -28,22 +28,32 @@ async function call(label, name, args) {
 }
 
 const { tools } = await c.listTools();
-console.log(`tools registered: ${tools.length} (expect 18)`);
+console.log(`tools registered: ${tools.length}`);
 
-// Assumption 1+2: wizard endpoint works for this org, and init-quick-start accepts source "mcp".
-const creds = await call('registry credentials (wizard endpoint, init-quick-start source "mcp")',
-  'edgegap_get_registry_credentials', { image_name: 'mcp-live-check', tag: 'check-1' });
+// Assumption 1+2: the organization has a registry, and short-lived credentials are issued for it.
+await call('registry status', 'edgegap_get_registry', {});
+const creds = await call('registry credentials (short-lived, labelled)',
+  'edgegap_get_registry_credentials', { image_name: 'mcp-live-check', tag: 'check-1', label: 'mcp live-check' });
 let project;
+let credentialsId;
 if (!creds.r.isError) {
   const data = JSON.parse(creds.r.content.at(-1).text);
   registryToken = data.token;
   project = data.project;
+  credentialsId = data.credentials_id;
 }
 
 // Assumption 3: tag listing accepts "<project>/<image>" with the slash unencoded.
 // For an image that was never pushed, a 404 about the image is fine; a 404 about the route is not.
 if (project) {
   await call('registry tag listing path format', 'edgegap_list_registry_tags', { image_name: `${project}/mcp-live-check` });
+}
+
+// The credentials are listed with their label, then deleted; a second delete is "not_found".
+if (credentialsId) {
+  await call('registry credentials list', 'edgegap_list_registry_credentials', {});
+  await call('registry credentials delete (cleanup)', 'edgegap_delete_registry_credentials', { id: credentialsId });
+  await call('registry credentials delete again (expect not_found)', 'edgegap_delete_registry_credentials', { id: credentialsId });
 }
 
 // Assumption 4: relay body shape [{ip}] and the response fields we surface.

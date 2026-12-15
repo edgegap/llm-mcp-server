@@ -257,7 +257,7 @@
               "description": "Ports to expose. At least one is required for players to connect."
             },
             "registry_username": {
-              "description": "Registry username, for private images on other registries (Docker Hub, GHCR, ECR...). Leave it out for registry.edgegap.com: Edgegap then pulls with the organization's own registry login (registry_profile \"Edgegap\").",
+              "description": "Registry username, for private images on other registries (Docker Hub, GHCR, ECR...). Leave it out for registry.edgegap.com: Edgegap then pulls with the organization's own registry login (registry_profile \"Edgegap\"). Never the push credentials from edgegap_get_registry_credentials: they stop working within 24 hours.",
               "type": "string"
             },
             "registry_token": {
@@ -523,6 +523,28 @@
           "readOnlyHint": false,
           "destructiveHint": false,
           "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_create_registry",
+        "title": "Create the Edgegap container registry",
+        "description": "Create this organization's private Edgegap container registry, with its project and storage quota, so images can be pushed to it. Safe to repeat: an organization that already has one gets it back unchanged (status \"already_exists\"). Call it when edgegap_get_registry_credentials or edgegap_get_registry reports that there is no registry, then get push credentials.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "dry_run": {
+              "description": "Show the exact request (method, host, path, body) with secrets masked, and send nothing. Local checks still run. Use it to confirm a billable or destructive call before making it.",
+              "type": "boolean"
+            }
+          },
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Create the Edgegap container registry",
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
           "openWorldHint": true
         }
       },
@@ -823,6 +845,35 @@
         },
         "annotations": {
           "title": "Delete a pull profile",
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_delete_registry_credentials",
+        "title": "Delete short-lived registry credentials",
+        "description": "Delete short-lived push credentials of this organization's Edgegap container registry, by the id edgegap_get_registry_credentials returned (credentials_id) or edgegap_list_registry_credentials lists. The registry refuses them from then on. Call it once the push is confirmed with edgegap_list_registry_tags. Images already pushed and the versions that use them are not affected. Credentials that already expired or were deleted come back as status \"not_found\", not as an error.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The credentials id: 16 lower-case hex digits, e.g. \"3f9a1c2b4d5e6f70\"."
+            },
+            "dry_run": {
+              "description": "Show the exact request (method, host, path, body) with secrets masked, and send nothing. Local checks still run. Use it to confirm a billable or destructive call before making it.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "annotations": {
+          "title": "Delete short-lived registry credentials",
           "readOnlyHint": false,
           "destructiveHint": true,
           "idempotentHint": true,
@@ -1839,9 +1890,47 @@
         }
       },
       {
+        "name": "edgegap_get_registry",
+        "title": "Get the Edgegap container registry",
+        "description": "Show this organization's private Edgegap container registry: the host to log in to and push to, the project that starts every image name, and its storage quota. An organization without one comes back as status \"not_configured\", not as an error; edgegap_create_registry creates it. Pushing does not need this call: edgegap_get_registry_credentials returns the same host and project with the login.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string"
+            },
+            "registry_url": {
+              "type": "string"
+            },
+            "project": {
+              "type": "string"
+            },
+            "quota_gb": {
+              "type": "number"
+            },
+            "next_step": {
+              "type": "string"
+            }
+          },
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "additionalProperties": {}
+        },
+        "annotations": {
+          "title": "Get the Edgegap container registry",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "edgegap_get_registry_credentials",
         "title": "Get Edgegap container registry push credentials",
-        "description": "Get the push login for this organization's private Edgegap container registry (registry.edgegap.com) and the exact docker login, build and push commands for your image. Use this when the server image is not in a registry yet. Edgegap only hands these credentials to the quick-start token the Unity/Unreal plugins use; with a regular API token or Edgegap sign-in this tool cannot fetch them and instead returns the steps to copy them from the dashboard's Container Registry page — ask the developer for them then, do not retry. When it does return a token, it is registry-scoped (push/pull images in this project), not the org API token: pass it to docker login via --password-stdin, never as a command-line argument, and do not write it into files. Call edgegap_validate_server_config before building. Any other registry Edgegap can pull from (Docker Hub, GHCR, ECR, GitLab) works too: then skip this tool and pass that registry and its pull login to edgegap_create_app_version.",
+        "description": "Issue push credentials for this organization's private Edgegap container registry, with the exact docker login, build and push commands for your image. Use this when the server image is not in a registry yet. Each call issues new credentials that push and pull images in this organization's project only, not the API token; the registry refuses them 24 hours later. Delete them with edgegap_delete_registry_credentials as soon as the push is confirmed. Pass the token to docker login via --password-stdin, never as a command-line argument, and do not write it into files. Name the credentials with label (your session or machine) so they can be told apart in edgegap_list_registry_credentials. Call edgegap_validate_server_config before building. Any other registry Edgegap can pull from (Docker Hub, GHCR, ECR, GitLab) works too: then skip this tool and pass that registry and its pull login to edgegap_create_app_version.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1853,6 +1942,14 @@
             "tag": {
               "description": "Unique build tag for the commands, e.g. a build ID. Never \"latest\".",
               "type": "string"
+            },
+            "label": {
+              "description": "Name shown for these credentials in edgegap_list_registry_credentials, so they can be told apart from a teammate's or a CI job's: your session or machine, e.g. \"ci-runner-3 push\". 1 to 64 printable characters. Default: the MCP client name and the time.",
+              "type": "string"
+            },
+            "dry_run": {
+              "description": "Show the exact request (method, host, path, body) with secrets masked, and send nothing. Local checks still run. Use it to confirm a billable or destructive call before making it.",
+              "type": "boolean"
             }
           },
           "$schema": "http://json-schema.org/draft-07/schema#"
@@ -1861,7 +1958,7 @@
           "title": "Get Edgegap container registry push credentials",
           "readOnlyHint": false,
           "destructiveHint": false,
-          "idempotentHint": true,
+          "idempotentHint": false,
           "openWorldHint": true
         }
       },
@@ -1978,7 +2075,7 @@
           "type": "object",
           "properties": {
             "skill": {
-              "description": "Skill name, from edgegap_list_skills: edgegap, edgegap-browser-wasm, edgegap-chat-canvas, edgegap-cocos, edgegap-colyseus, edgegap-containerize, edgegap-deployments-api, edgegap-fal, edgegap-fishnet, edgegap-fusion, edgegap-godot, edgegap-grok, edgegap-html5, edgegap-launch, edgegap-manus, edgegap-matchmaking, edgegap-nakama, edgegap-ngo, edgegap-playfab, edgegap-purrnet, edgegap-relays, edgegap-samples, edgegap-supabase, edgegap-threejs, edgegap-troubleshoot, edgegap-ugs-matchmaker, edgegap-unity, edgegap-unreal, edgegap-vibe-coded. Required; without it the skills are listed.",
+              "description": "Skill name, from edgegap_list_skills: edgegap, edgegap-browser-wasm, edgegap-chat-canvas, edgegap-cocos, edgegap-colyseus, edgegap-containerize, edgegap-deployments-api, edgegap-fal, edgegap-fishnet, edgegap-fusion, edgegap-godot, edgegap-grok, edgegap-html5, edgegap-launch, edgegap-manus, edgegap-matchmaking, edgegap-nakama, edgegap-ngo, edgegap-openai-astra, edgegap-playfab, edgegap-purrnet, edgegap-relays, edgegap-samples, edgegap-supabase, edgegap-threejs, edgegap-troubleshoot, edgegap-ugs-matchmaker, edgegap-unity, edgegap-unreal, edgegap-vibe-coded. Required; without it the skills are listed.",
               "type": "string"
             },
             "file": {
@@ -2049,7 +2146,7 @@
       {
         "name": "edgegap_list_app_versions",
         "title": "List versions of an application",
-        "description": "List the versions under an application, with their container image, resources, ports (including whether TLS Upgrade is on, which browser/WebGL clients need for wss://) and whether a registry login is set for pulling the image. Use this to find the version name to deploy, to check a version is ready before deploying, or to copy the non-secret settings (image, resources, ports) of a working version when creating a new one. The registry login and secret env values are never readable: the API returns \"This value is set and encrypted\" for them, so get them from the dashboard's Container Registry page or the developer.",
+        "description": "List the versions under an application, with their container image, resources, ports (including whether TLS Upgrade is on, which browser/WebGL clients need for wss://) and whether a registry login is set for pulling the image. Use this to find the version name to deploy, to check a version is ready before deploying, or to copy the non-secret settings (image, resources, ports) of a working version when creating a new one. The registry login and secret env values are never readable: the API returns \"This value is set and encrypted\" for them. Images on registry.edgegap.com need no registry login on a new version; for other registries and secret env values, ask the developer.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -2638,6 +2735,62 @@
         },
         "annotations": {
           "title": "List ping beacons",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "edgegap_list_registry_credentials",
+        "title": "List short-lived registry credentials",
+        "description": "List the short-lived push credentials of this organization's Edgegap container registry that have not expired: id, username, label, and when they were issued and expire. Their secrets are never listed. Tell them apart by label. Use it to recover the id of credentials you issued, or to clean up when edgegap_get_registry_credentials reports the limit of 100; delete with edgegap_delete_registry_credentials.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string"
+            },
+            "total": {
+              "type": "number"
+            },
+            "credentials": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "username": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "created_at": {
+                    "type": "string"
+                  },
+                  "expires_at": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": {}
+              }
+            },
+            "next_step": {
+              "type": "string"
+            }
+          },
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "additionalProperties": {}
+        },
+        "annotations": {
+          "title": "List short-lived registry credentials",
           "readOnlyHint": true,
           "destructiveHint": false,
           "openWorldHint": true
@@ -3453,6 +3606,7 @@
               "type": "string"
             },
             "registry_username": {
+              "description": "Registry username, for private images on other registries. Never the push credentials from edgegap_get_registry_credentials: they stop working within 24 hours.",
               "type": "string"
             },
             "registry_token": {
@@ -4013,6 +4167,7 @@
       "edgegap_get_deployment_metrics",
       "edgegap_get_matchmaker",
       "edgegap_get_matchmaker_openapi",
+      "edgegap_get_registry",
       "edgegap_get_relay_session",
       "edgegap_get_server_browser",
       "edgegap_get_server_browser_openapi",
@@ -4027,6 +4182,7 @@
       "edgegap_list_matchmaker_templates",
       "edgegap_list_matchmakers",
       "edgegap_list_ping_beacons",
+      "edgegap_list_registry_credentials",
       "edgegap_list_registry_tags",
       "edgegap_list_relay_sessions",
       "edgegap_list_server_browser_locations",

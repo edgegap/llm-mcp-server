@@ -337,7 +337,7 @@ export function validateServerConfig(input: ServerConfigInput) {
   }
   if (input.docker_repository?.includes('registry.edgegap.com') && input.docker_image && !input.docker_image.includes('/')) {
     err('missing-project', `docker_image "${input.docker_image}" has no project prefix. Images on registry.edgegap.com live under your project.`,
-      'Use "<project>/<image>"; edgegap_get_registry_credentials returns the project name.');
+      'Use "<project>/<image>"; edgegap_get_registry returns the project name.');
   }
   if (input.docker_repository && /^https?:\/\//.test(input.docker_repository)) {
     err('repository-scheme', `docker_repository "${input.docker_repository}" includes a URL scheme.`, 'Use the bare host, e.g. "registry.edgegap.com".');

@@ -505,20 +505,35 @@ export class EdgegapClient {
 
   // --- Container registry -------------------------------------------------
 
-  /**
-   * Push credentials for the organization's project on registry.edgegap.com.
-   * Not in the published OpenAPI spec: this is the Unity plugin's quick-start
-   * endpoint, and it only accepts that flow's quick-start tokens. A regular
-   * API token gets 403 "This token is not a quick start token".
-   */
-  getRegistryCredentials() {
-    return this.request<RegistryCredentials>('GET', 'v1', '/v1/wizard/registry-credentials');
+  /** The organization's Edgegap registry: host, project and quota. 404 when it has none. */
+  getContainerRegistry() {
+    return this.request<ContainerRegistry>('GET', 'v3', '/v3/container-registry');
   }
 
-  /** Provisions the registry project for a quick-start token. Returns 204.
-   *  Also quick-start only: a regular API token gets 403. */
-  initQuickStart(source: string) {
-    return this.request<unknown>('POST', 'v1', '/v1/wizard/init-quick-start', { body: { source } });
+  /** Creates the organization's registry: 201 when created, 200 with the same body when it already exists. */
+  createContainerRegistry() {
+    return this.request<ContainerRegistry>('POST', 'v3', '/v3/container-registry');
+  }
+
+  /** Push and pull credentials that the registry refuses 24 hours after they are issued. The secret is only in this response. */
+  issueRegistryCredentials(label: string) {
+    return this.request<IssuedRegistryCredentials>('POST', 'v3', '/v3/container-registry/short-lived-credentials', {
+      body: { label },
+    });
+  }
+
+  /** The organization's short-lived registry credentials that have not expired, without their secrets. */
+  listRegistryCredentials() {
+    return this.request<RegistryCredentialsList>('GET', 'v3', '/v3/container-registry/short-lived-credentials');
+  }
+
+  /** Revokes short-lived registry credentials. 204, or 404 when they are already gone. */
+  deleteRegistryCredentials(id: string) {
+    return this.request<unknown>(
+      'DELETE',
+      'v3',
+      `/v3/container-registry/short-lived-credentials/${encodeURIComponent(id)}`
+    );
   }
 
   /**
@@ -873,11 +888,32 @@ export interface ListDeploymentsResponse {
   total_count?: number;
 }
 
-export interface RegistryCredentials {
-  registry_url?: string;
-  project?: string;
-  username?: string;
-  token?: string;
+export interface ContainerRegistry {
+  project: string;
+  /** Host, with its port if any and no scheme, as docker login takes it. */
+  registry_host: string;
+  quota_bytes: number;
+}
+
+export interface IssuedRegistryCredentials {
+  /** 16 lower-case hex digits, to delete them with. */
+  id: string;
+  username: string;
+  secret: string;
+  project: string;
+  registry_host: string;
+  expires_at: string;
+  label: string | null;
+}
+
+export interface RegistryCredentialsList {
+  data: Array<{
+    id: string;
+    username: string;
+    created_at: string | null;
+    expires_at: string;
+    label: string | null;
+  }>;
 }
 
 export interface RegistryTagsResponse {
