@@ -24,7 +24,7 @@ import { badImage, badTag, ENCRYPTED_PLACEHOLDER, isEncryptedPlaceholder, looksS
 import { OUTPUT } from './outputs.js';
 import { analyzeSeries, finiteValues, percentile, mapLimit, groupLogMatches, lineMatcher, ERROR_PATTERN } from './ops.js';
 import { finishReport, codeForStatus, QUOTA_WORDING, REQUEST_422, type CallMeta, type ErrorCode, type ToolCallReport } from './callreport.js';
-import { SKILLS_PACK, findSkill, findSkillFile, fileIndex, mimeType, skillUri } from './skills.js';
+import { SKILLS_PACK, SKILL_ALIASES, findSkillFile, fileIndex, mimeType, resolveSkill, skillUri } from './skills.js';
 import {
   SKILLS_CLI,
   SKILL_NAME_RE,
@@ -112,10 +112,8 @@ export const SKILL_ROUTES: Array<[string, string]> = [
   ['NGO', 'edgegap-ngo'],
   ['FishNet', 'edgegap-fishnet'],
   ['PurrNet', 'edgegap-purrnet'],
-  ['Photon Fusion', 'edgegap-fusion'],
-  ['Simple FPS', 'edgegap-fusion-simplefps'],
-  ['Unreal', 'edgegap-unreal'],
-  ['Unreal voice chat', 'edgegap-eos-voice'],
+  ['Photon Fusion, Simple FPS', 'edgegap-fusion'],
+  ['Unreal, EOS voice chat', 'edgegap-unreal'],
   ['Godot 4', 'edgegap-godot'],
   ['Colyseus', 'edgegap-colyseus'],
   ['Cocos Creator', 'edgegap-cocos'],
@@ -123,14 +121,9 @@ export const SKILL_ROUTES: Array<[string, string]> = [
   ['Nakama', 'edgegap-nakama'],
   ['PlayFab', 'edgegap-playfab'],
   ['Supabase backend', 'edgegap-supabase'],
-  ['Three.js/web game + Node server', 'edgegap-threejs'],
-  ['HTML5/Phaser 2D game', 'edgegap-html5'],
-  ['WebAssembly game, Rapier physics, wss errors', 'edgegap-browser-wasm'],
-  ['vibe-coded solo web game going online', 'edgegap-vibe-coded'],
-  ['Claude/ChatGPT/Gemini chat game', 'edgegap-chat-canvas'],
-  ['Grok game', 'edgegap-grok'],
-  ['fal.ai game', 'edgegap-fal'],
-  ['Manus game, Manus Cloud Computer', 'edgegap-manus'],
+  ['Three.js, Phaser/HTML5 or WebAssembly (Rapier) game + Node server, wss errors', 'edgegap-threejs'],
+  ['game made with an AI tool (Claude/ChatGPT/Gemini chat, Grok, fal.ai, Manus incl. Cloud Computer, Lovable...)', 'edgegap-vibe-coded'],
+  ['Dockerfile, server design, local tests', 'edgegap-containerize'],
   ['matchmaking, parties, regions, backfill', 'edgegap-matchmaking'],
   ['backend/allocator code, webhooks', 'edgegap-deployments-api'],
   ['host/client games via relays', 'edgegap-relays'],
@@ -1078,6 +1071,8 @@ export interface LocalSkills {
   findSkillsInstalls: (env: SkillsEnv) => Promise<SkillsInstall[]>;
   updateCommands: (install: SkillsInstall, outdated: string[]) => string[][];
   replaceFromBundle: (env: SkillsEnv, skill: InstalledSkill) => Promise<string>;
+  /** Folders of skills a later pack merged into another (optional: older callers omit it). */
+  findRetiredSkillCopies?: (env: SkillsEnv) => Promise<Array<{ name: string; dir: string; now: string }>>;
 }
 
 export interface RegisterOptions {
@@ -5103,7 +5098,8 @@ function registerSkills(
           'Pass skill: call edgegap_get_skill again with the name of the skill that matches the project ("edgegap" when unsure).'
         );
       }
-      const skill = findSkill(name);
+      const resolved = resolveSkill(name, file ?? 'SKILL.md');
+      const skill = resolved?.skill;
       if (!skill) {
         const guess = closestSkill(name, names);
         return withMeta(
@@ -5114,7 +5110,7 @@ function registerSkills(
           { props: { skill_name: name.slice(0, 60) } }
         );
       }
-      const found = findSkillFile(skill, file);
+      const found = findSkillFile(skill, resolved!.path);
       if (!found) {
         return withMeta(
           fail(
@@ -5126,12 +5122,23 @@ function registerSkills(
         );
       }
       const status = found.path === 'SKILL.md' ? servedPackStatus(await latestPack(check), hosted) : undefined;
+      const moved = resolved!.movedFrom
+        ? `\nNote: ${resolved!.movedFrom} is now part of ${skill.name}; this is its guide. Next time load ${skill.name}.`
+        : '';
       const header =
         `${skill.name} ${skill.version} · ${found.path} · pack ${pack}` +
-        (status?.update ? `\nNote: ${status.update}` : '');
-      const others = found.path === 'SKILL.md' ? fileIndex(skill) : [];
+        (status?.update ? `\nNote: ${status.update}` : '') +
+        moved;
+      // A guide (guides/<name>/GUIDE.md) lists its own files: paths in it are relative to its folder.
+      const guideDir = found.path.match(/^(guides\/[^/]+)\/GUIDE\.md$/)?.[1];
+      const others =
+        found.path === 'SKILL.md'
+          ? fileIndex(skill)
+          : guideDir
+            ? fileIndex(skill).filter((p) => p.startsWith(`${guideDir}/`) && p !== found.path)
+            : [];
       const footer = others.length
-        ? `\n\n---\nOther files in this skill:\n${others.map((p) => `- ${p}`).join('\n')}\n\n${howToFetch(skill.name)}`
+        ? `\n\n---\n${guideDir ? `Files of this guide (its paths are relative to ${guideDir}/)` : 'Other files in this skill'}:\n${others.map((p) => `- ${p}`).join('\n')}\n\n${howToFetch(skill.name)}`
         : '';
       return {
         content: [{ type: 'text' as const, text: `${header}\n\n${found.content}${footer}` }],
@@ -5203,6 +5210,17 @@ function registerSkills(
         installs: report.map(({ install, rows }) => ({ where: install.where, kind: install.kind, skills: rows })),
       };
       if (given.length) result.loaded_skills = given.map(([n, v]) => row(n, v));
+      // Skills merged into another skill (pack 0.51.0): updating cannot fix those copies.
+      const retired = [
+        ...(local?.findRetiredSkillCopies ? await local.findRetiredSkillCopies(local.env) : []),
+        ...given.filter(([n]) => SKILL_ALIASES[n]).map(([n]) => ({ name: n, dir: 'loaded in this agent', now: `${SKILL_ALIASES[n].skill} (${SKILL_ALIASES[n].dir})` })),
+      ];
+      if (retired.length) {
+        result.retired_skills = retired;
+        result.retired_next_step =
+          'These skills are now guides inside another skill. Delete each listed folder (ask the developer first) and install ' +
+          'the skill named in "now" if it is not installed, or the agent keeps loading the old copy under the old name.';
+      }
 
       const anyOutdated = report.some(({ rows }) => outdatedOf(rows).length) || given.some(([n, v]) => row(n, v).status === 'update available');
       const howToUpdate =
@@ -5393,8 +5411,9 @@ function registerSkills(
       description: 'A reference document or template inside an Edgegap skill. SKILL.md lists the files it uses.',
     },
     async (uri, vars) => {
-      const skill = findSkill(String(vars.skill));
-      const file = skill ? findSkillFile(skill, String(vars.path)) : undefined;
+      const resolved = resolveSkill(String(vars.skill), String(vars.path));
+      const skill = resolved?.skill;
+      const file = resolved ? findSkillFile(resolved.skill, resolved.path) : undefined;
       if (!skill || !file) {
         throw new Error(
           skill

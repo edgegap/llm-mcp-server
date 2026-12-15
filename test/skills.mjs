@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { SKILLS_PACK } from '../dist/skills.generated.js';
+import { SKILL_ALIASES } from '../dist/skills.js';
 import { serverInstructions, INSTRUCTIONS_MAX_CHARS } from '../dist/tools.js';
 
 let failures = 0;
@@ -24,7 +25,7 @@ const totalFiles = SKILLS_PACK.skills.reduce((n, s) => n + s.files.length, 0);
 console.log('\nbundle');
 const pin = readFileSync('scripts/skills-pin.txt', 'utf8').trim();
 check('bundle is the pinned commit', SKILLS_PACK.commit === pin, `${SKILLS_PACK.commit} vs ${pin}`);
-check('bundle has the core skills', ['edgegap', 'edgegap-unity', 'edgegap-ngo', 'edgegap-fishnet', 'edgegap-purrnet', 'edgegap-fusion', 'edgegap-manus', 'edgegap-unreal', 'edgegap-eos-voice', 'edgegap-fusion-simplefps', 'edgegap-godot', 'edgegap-colyseus', 'edgegap-nakama', 'edgegap-playfab', 'edgegap-supabase', 'edgegap-threejs', 'edgegap-relays', 'edgegap-html5'].every((n) => SKILLS_PACK.skills.some((s) => s.name === n)));
+check('bundle has the core skills', ['edgegap', 'edgegap-unity', 'edgegap-ngo', 'edgegap-fishnet', 'edgegap-purrnet', 'edgegap-fusion', 'edgegap-vibe-coded', 'edgegap-unreal', 'edgegap-containerize', 'edgegap-godot', 'edgegap-colyseus', 'edgegap-nakama', 'edgegap-playfab', 'edgegap-supabase', 'edgegap-threejs', 'edgegap-relays'].every((n) => SKILLS_PACK.skills.some((s) => s.name === n)));
 check('every skill starts with its SKILL.md', SKILLS_PACK.skills.every((s) => s.files[0].path === 'SKILL.md' && s.files[0].content.includes(`name: ${s.name}`)));
 check('no evals, scripts or fixtures bundled', SKILLS_PACK.skills.every((s) => s.files.every((f) => !/^(evals|scripts|fixtures)\//.test(f.path))));
 check('no Windows line endings', SKILLS_PACK.skills.every((s) => s.files.every((f) => !f.content.includes('\r\n'))));
@@ -58,12 +59,16 @@ for (const bad of ['../edgegap/SKILL.md', '/etc/passwd', 'C:\\Windows\\win.ini',
   check(`file "${bad}" is not found, and the real files are listed`, r.isError && /is not a file in the edgegap-unity skill/.test(body(r)) && body(r).includes('- SKILL.md'));
 }
 r = await c.callTool({ name: 'edgegap_get_skill', arguments: { skill: 'not-a-skill' } }).catch((e) => ({ isError: true, content: [{ text: String(e) }] }));
-check('an unknown skill is rejected, and the real skills are listed', r.isError === true && body(r).includes('edgegap-purrnet') && body(r).includes('edgegap-manus'));
+check('an unknown skill is rejected, and the real skills are listed', r.isError === true && body(r).includes('edgegap-purrnet') && body(r).includes('edgegap-vibe-coded'));
 const getSkill = (await c.listTools()).tools.find((t) => t.name === 'edgegap_get_skill');
 check('skill is a plain string, so a cached schema never blocks a newer skill', getSkill.inputSchema.properties.skill.type === 'string' && !getSkill.inputSchema.properties.skill.enum);
 check('every skill the router names can be loaded', [...SKILLS_PACK.skills.find((s) => s.name === 'edgegap').files[0].content.matchAll(/edgegap-[a-z-]+[a-z]/g)].map((m) => m[0]).filter((n) => !n.startsWith('edgegap-skill') && !n.startsWith('edgegap-mcp') && !n.startsWith('edgegap-agent')).every((n) => SKILLS_PACK.skills.some((s) => s.name === n)));
 r = await c.callTool({ name: 'edgegap_get_skill', arguments: { skill: 'edgegap-manus' } });
-check('edgegap-manus loads', !r.isError && body(r).startsWith('edgegap-manus'));
+check('the old name edgegap-manus loads its guide in edgegap-vibe-coded', !r.isError && body(r).startsWith('edgegap-vibe-coded') && body(r).includes('guides/manus/GUIDE.md') && body(r).includes('edgegap-manus is now part of edgegap-vibe-coded') && body(r).includes('Files of this guide'), body(r).slice(0, 200));
+for (const [old, alias] of Object.entries(SKILL_ALIASES)) {
+  const a = await c.callTool({ name: 'edgegap_get_skill', arguments: { skill: old } });
+  check(`${old} resolves to ${alias.skill}/${alias.dir}`, !a.isError && body(a).includes(`${alias.dir}/GUIDE.md`));
+}
 r = await c.callTool({ name: 'edgegap_get_skill', arguments: { skill: 'edgegap-fusion' } });
 check('edgegap-fusion loads', !r.isError && body(r).startsWith('edgegap-fusion'));
 r = await c.callTool({ name: 'edgegap_get_skill', arguments: { skill: 'edgegap-fusion', file: 'assets/br200/edgegap/start-server.sh' } });
@@ -137,16 +142,14 @@ const routedNames = [...new Set(instructions.match(/\bedgegap(?:-[a-z0-9]+)+\b(?
 const linked = ['edgegap', ...routedNames].filter((s) => SKILLS_PACK.skills.some((sk) => sk.name === s)).map((s) => `edgegap-skill://${s}/SKILL.md`);
 check('every skill name the instructions route to is in the bundled pack', routedNames.every((s) => SKILLS_PACK.skills.some((sk) => sk.name === s)), routedNames.join(' '));
 check('instructions give the skill URI pattern', instructions.includes('edgegap-skill://<name>/SKILL.md'));
-check('instructions link the core, Unity, NGO, FishNet, PurrNet, Fusion, Simple FPS, Unreal, EOS voice, Godot, Colyseus, Nakama, PlayFab, Supabase, Three.js, Manus and relays skills', ['edgegap', 'edgegap-unity', 'edgegap-ngo', 'edgegap-fishnet', 'edgegap-purrnet', 'edgegap-fusion', 'edgegap-manus', 'edgegap-unreal', 'edgegap-eos-voice', 'edgegap-fusion-simplefps', 'edgegap-godot', 'edgegap-colyseus', 'edgegap-nakama', 'edgegap-playfab', 'edgegap-supabase', 'edgegap-threejs', 'edgegap-vibe-coded', 'edgegap-fal'].every((s) => linked.includes(`edgegap-skill://${s}/SKILL.md`)), linked.join(' '));
+check('instructions link the core, Unity, NGO, FishNet, PurrNet, Fusion, Unreal, Godot, Colyseus, Nakama, PlayFab, Supabase, Three.js, vibe-coded and containerize skills', ['edgegap', 'edgegap-unity', 'edgegap-ngo', 'edgegap-fishnet', 'edgegap-purrnet', 'edgegap-fusion', 'edgegap-unreal', 'edgegap-godot', 'edgegap-colyseus', 'edgegap-nakama', 'edgegap-playfab', 'edgegap-supabase', 'edgegap-threejs', 'edgegap-vibe-coded', 'edgegap-containerize'].every((s) => linked.includes(`edgegap-skill://${s}/SKILL.md`)), linked.join(' '));
 // Manus Game Dev asks for a Cloud Computer before it builds a multiplayer game; agents
 // should load edgegap-manus (path A: self-hosted server on Edgegap) when they see that.
-check('instructions route chat canvas games to edgegap-chat-canvas', /Claude\/ChatGPT\/Gemini chat game: edgegap-chat-canvas\b/.test(instructions));
-check('instructions route Grok games to edgegap-grok', /Grok game: edgegap-grok\b/.test(instructions));
+check('instructions route chat, Grok, fal.ai and Manus games to edgegap-vibe-coded', /Claude\/ChatGPT\/Gemini chat, Grok, fal\.ai, Manus incl\. Cloud Computer[^:]*: edgegap-vibe-coded\b/.test(instructions));
 const split = await c.readResource({ uri: 'edgegap-skill://edgegap-chat-canvas/assets/split-artifact.mjs' }).catch(() => undefined);
-check('edgegap-chat-canvas ships the split script', /RULES:BEGIN/.test(split?.contents?.[0]?.text ?? ''));
-check('instructions route the Manus Cloud Computer request to edgegap-manus', /Cloud Computer: edgegap-manus\b/.test(instructions));
-const selfHost = await c.readResource({ uri: 'edgegap-skill://edgegap-manus/references/self-host.md' }).catch(() => undefined);
-check('edgegap-manus ships the self-host reference', /Cloud Computer/.test(selfHost?.contents?.[0]?.text ?? ''));
+check('an old edgegap-skill:// URI still serves the split script (from edgegap-vibe-coded/guides/chat-canvas)', /RULES:BEGIN/.test(split?.contents?.[0]?.text ?? ''));
+const selfHost = await c.readResource({ uri: 'edgegap-skill://edgegap-vibe-coded/guides/manus/references/self-host.md' }).catch(() => undefined);
+check('edgegap-vibe-coded ships the Manus self-host reference', /Cloud Computer/.test(selfHost?.contents?.[0]?.text ?? ''));
 check('no bundled skill file lists what was not run or verified', SKILLS_PACK.skills.every((sk) => sk.files.every((f) => !/not verified|unverified|not yet (run|verified|tested)|untested|not been (run|tested|verified)/i.test(f.content))));
 check('the Manus skill pages state what was verified, with no not-verified lists', !/Not verified|not yet run/i.test(selfHost?.contents?.[0]?.text ?? ''));
 check('the Manus self-host reference has the optional matchmaker and the public sample', /Optional: Find Match/.test(selfHost?.contents?.[0]?.text ?? '') && /netcode-sample-manus-orb-arena/.test(selfHost?.contents?.[0]?.text ?? ''));

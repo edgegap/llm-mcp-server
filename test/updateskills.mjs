@@ -65,6 +65,9 @@ writeFileSync(join(userSkills, 'edgegap-fishnet', 'SKILL.md'), fishnet.files[0].
 // Someone's own skill that happens to share a name is not ours.
 mkdirSync(join(userSkills, 'edgegap-purrnet'), { recursive: true });
 writeFileSync(join(userSkills, 'edgegap-purrnet', 'SKILL.md'), '---\nname: my-purrnet-notes\n---\n');
+// A skill that pack 0.51.0 merged into edgegap-vibe-coded: updating cannot fix it.
+mkdirSync(join(userSkills, 'edgegap-grok'), { recursive: true });
+writeFileSync(join(userSkills, 'edgegap-grok', 'SKILL.md'), old('edgegap-grok'));
 
 async function connect(env = {}) {
   const c = new Client({ name: 'update-skills-test', version: '1.0.0' });
@@ -97,6 +100,7 @@ check('finds the hand-copied skills', out.installs.length === 1 && out.installs[
 check('old copy: update available', rowOf('edgegap-unity')?.status === 'update available' && rowOf('edgegap-unity').latest === unity.version);
 check('current copy: up to date', rowOf('edgegap-fishnet')?.status === 'up to date');
 check('a different skill reusing the name is ignored', !rowOf('edgegap-purrnet'));
+check('a merged skill copy is reported as retired, with what holds it now', out.retired_skills?.some((s) => s.name === 'edgegap-grok' && s.now === 'edgegap-vibe-coded (guides/grok)') && /Delete each listed folder/.test(out.retired_next_step ?? ''), JSON.stringify(out.retired_skills));
 check('lists what apply would do, changing nothing', out.would_run?.length === 2 && readFileSync(join(userSkills, 'edgegap-unity', 'SKILL.md'), 'utf8').includes('old body'));
 
 r = await c.callTool({ name: 'edgegap_update_skills', arguments: { installed_versions: { 'edgegap-ngo': '0.0.1', 'not a name': '1.0.0' } } });

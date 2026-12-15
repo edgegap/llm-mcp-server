@@ -28,15 +28,15 @@ Use our MCP server when:
 
 ## 🎮 What Your Agent Can Build
 
-The server ships with 31 [agent skills](#-skills), each a step-by-step workflow for one engine, backend or tool. Your agent loads the one that matches your project:
+The server ships with 23 [agent skills](#-skills), each a step-by-step workflow for one engine, backend or tool. Your agent loads the one that matches your project:
 
 | | Covered |
 | --- | --- |
-| **Engines and netcode** | [Unity](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-unity) (Mirror), [Netcode for GameObjects](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-ngo), [FishNet](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-fishnet), [PurrNet](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-purrnet), [Photon Fusion 2](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-fusion) ([Simple FPS](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-fusion-simplefps)), [Unreal Engine](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-unreal) ([EOS Voice](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-eos-voice)), [Godot 4](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-godot), [Cocos Creator](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-cocos), [Three.js and web games](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-threejs), [WebAssembly physics](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-browser-wasm) (Rapier, Box2D, Jolt), any other engine through [`edgegap`](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap) |
+| **Engines and netcode** | [Unity](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-unity) (Mirror), [Netcode for GameObjects](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-ngo), [FishNet](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-fishnet), [PurrNet](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-purrnet), [Photon Fusion 2](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-fusion) ([Simple FPS](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-fusion/guides/simplefps)), [Unreal Engine](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-unreal) ([EOS Voice](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-unreal/guides/eos-voice)), [Godot 4](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-godot), [Cocos Creator](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-cocos), [Three.js and web games](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-threejs), [WebAssembly physics](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-threejs/guides/browser-wasm) (Rapier, Box2D, Jolt), any other engine through [`edgegap`](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap) |
 | **Game backends** | [Nakama](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-nakama), [Colyseus](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-colyseus), [PlayFab](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-playfab), [Supabase](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-supabase), [Unity Gaming Services Matchmaker](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-ugs-matchmaker) |
-| **AI game makers** | [Claude, ChatGPT and Gemini chat games](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-chat-canvas), [Manus](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-manus), [fal.ai](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-fal), [vibe-coded games](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-vibe-coded) (Cursor, Codex, Lovable, Bolt and others) |
+| **AI game makers** | [Claude, ChatGPT and Gemini chat games](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-vibe-coded/guides/chat-canvas), [Manus](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-vibe-coded/guides/manus), [fal.ai](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-vibe-coded/guides/fal), [vibe-coded games](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-vibe-coded) (Cursor, Codex, Lovable, Bolt and others) |
 | **Hosting services** | [Matchmaking](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-matchmaking) (parties, regions, backfill), [Relays](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-relays) for host/client games, [Deploy API backends](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-deployments-api), CI with [edgegap/deploy-action](https://github.com/edgegap/deploy-action) ([launch checklist](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-launch)), [public sample projects](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-samples) |
-| **Every project** | [Server design](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-server-design), [Dockerfiles and registry](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-containerize), [local parity tests](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-local-testing), [troubleshooting](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-troubleshoot) |
+| **Every project** | [Server design](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-containerize/guides/server-design), [Dockerfiles and registry](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-containerize), [local parity tests](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-containerize/guides/local-testing), [troubleshooting](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-troubleshoot) |
 
 <a id="dedicated-servers-or-relays"></a>
 
@@ -205,7 +205,7 @@ The local server runs on your machine with an API token instead of a sign-in. Le
 }
 ```
 
-Needs Node 18+. Pin a version in production (`@edgegap/mcp@0.24.0`) rather than floating on latest. Registered in the official MCP registry as `com.edgegap/mcp` (earlier versions are under `dev.edgegap/mcp`).
+Needs Node 18+. Pin a version in production (`@edgegap/mcp@0.25.0`) rather than floating on latest. Registered in the official MCP registry as `com.edgegap/mcp` (earlier versions are under `dev.edgegap/mcp`).
 
 Generate (and view) your API tokens in [Dashboard - User Settings / Tokens](https://app.edgegap.com/user-settings?tab=tokens).
 
@@ -261,30 +261,22 @@ The server includes the [Edgegap agent skills](https://github.com/edgegap/llm-ag
 | `edgegap-ngo` | Unity with Netcode for GameObjects end to end: server start and self-stop, Find Match panel, Boss Room adapter, matchmaker. |
 | `edgegap-fishnet` | Unity with FishNet end to end: headless server, Bayou/WebGL, matchmaker, end-to-end test. |
 | `edgegap-purrnet` | Unity with PurrNet end to end: dedicated server, connect panel, matchmaker, end-to-end test. |
-| `edgegap-fusion` | Unity with Photon Fusion 2 end to end: IL2CPP Linux server, server bound to 0.0.0.0, Edgegap deployment, BR200 kit. |
-| `edgegap-fusion-simplefps` | Photon's Simple FPS sample on Edgegap dedicated servers. |
+| `edgegap-fusion` | Unity with Photon Fusion 2 end to end: IL2CPP Linux server, server bound to 0.0.0.0, Edgegap deployment, BR200 kit, Photon's Simple FPS sample. |
 | `edgegap-godot` | Godot 4 with a Godot dedicated server: headless export, ENet or WebSocket, matchmaker. |
 | `edgegap-colyseus` | Colyseus servers on Edgegap, direct or through the matchmaker. |
 | `edgegap-nakama` | Nakama as the backend, starting Edgegap servers for its matches. |
 | `edgegap-playfab` | PlayFab Matchmaking with Edgegap servers. |
-| `edgegap-threejs` | Three.js and other browser games with their own Node.js server. |
+| `edgegap-threejs` | Three.js, Phaser/HTML5 and other browser games with their own Node.js server, including WebAssembly physics (Rapier, Box2D, Jolt, ammo.js). |
 | `edgegap-matchmaking` | Matchmaking design for any engine: who owns it, profiles, parties, region selection, backfill, third-party matchmakers. |
-| `edgegap-manus` | Browser games built with Manus: backend matchmaking, Steam sign-in, signed join tokens, Node WebSocket server. |
-| `edgegap-unreal` | Unreal Engine end to end: source engine, Linux server, matchmaker, end-to-end test. |
-| `edgegap-eos-voice` | Voice chat for an Unreal game on Edgegap with EOS Voice: server-side room tokens, match and team rooms. |
-| `edgegap-server-design` | Authoritative server design and the deployment lifecycle. |
-| `edgegap-containerize` | The container contract, Dockerfiles, registries, app versions. |
-| `edgegap-local-testing` | Parity tests on your machine, then one smoke-test deployment. |
+| `edgegap-unreal` | Unreal Engine end to end: source engine, Linux server, matchmaker, end-to-end test, EOS Voice chat. |
+| `edgegap-containerize` | Authoritative server design, the container contract, Dockerfiles, registries, app versions, parity tests before one smoke-test deployment. |
 | `edgegap-troubleshoot` | Pull errors, crash loops, out-of-memory, clients that can't connect. |
 | `edgegap-deployments-api` | Backend code that deploys servers: webhooks, cleanup, Nakama, PlayFab, UGS, EOS. |
 | `edgegap-launch` | Launch checklist, rollouts, caching, cost control. |
 | `edgegap-cocos` | Cocos Creator 3.8 games with their own authoritative server (Node.js or any language). |
-| `edgegap-browser-wasm` | Browser games with WebAssembly physics (Rapier, Box2D, Jolt, ammo.js) on an authoritative server. |
 | `edgegap-ugs-matchmaker` | Unity Gaming Services Matchmaker starting an Edgegap server for each match. |
 | `edgegap-supabase` | Supabase as the game backend (sign-in, profiles, leaderboards) with Edgegap running each match. |
-| `edgegap-vibe-coded` | Single-player browser games made with an AI tool, taken online multiplayer. |
-| `edgegap-chat-canvas` | One-file games written in Claude, ChatGPT or Gemini, played online. |
-| `edgegap-fal` | Browser games built with fal.ai, made online multiplayer. |
+| `edgegap-vibe-coded` | Browser games made with an AI tool, taken online multiplayer: Claude, ChatGPT and Gemini chat games, Grok, fal.ai, Manus (backend matchmaking, Steam sign-in, no Cloud Computer needed), Lovable, Bolt and others. |
 | `edgegap-relays` | Host/client games through Edgegap Relays: join codes, NAT traversal. |
 | `edgegap-samples` | Finds the public Edgegap sample, SDK or build tool closest to your project. |
 

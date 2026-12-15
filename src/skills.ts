@@ -43,6 +43,47 @@ export function findSkill(name: string): Skill | undefined {
 }
 
 /**
+ * Skills that pack 0.51.0 folded into a broader skill, as guides/<dir>/GUIDE.md
+ * with their own references/ and assets/. Sample READMEs, older instructions and
+ * agents' memories still use these names, so they keep resolving.
+ */
+export const SKILL_ALIASES: Record<string, { skill: string; dir: string }> = {
+  'edgegap-chat-canvas': { skill: 'edgegap-vibe-coded', dir: 'guides/chat-canvas' },
+  'edgegap-grok': { skill: 'edgegap-vibe-coded', dir: 'guides/grok' },
+  'edgegap-fal': { skill: 'edgegap-vibe-coded', dir: 'guides/fal' },
+  'edgegap-manus': { skill: 'edgegap-vibe-coded', dir: 'guides/manus' },
+  'edgegap-html5': { skill: 'edgegap-threejs', dir: 'guides/html5' },
+  'edgegap-browser-wasm': { skill: 'edgegap-threejs', dir: 'guides/browser-wasm' },
+  'edgegap-server-design': { skill: 'edgegap-containerize', dir: 'guides/server-design' },
+  'edgegap-local-testing': { skill: 'edgegap-containerize', dir: 'guides/local-testing' },
+  'edgegap-fusion-simplefps': { skill: 'edgegap-fusion', dir: 'guides/simplefps' },
+  'edgegap-eos-voice': { skill: 'edgegap-unreal', dir: 'guides/eos-voice' },
+};
+
+/**
+ * A skill name and file as an agent asks for them, mapped to what is bundled:
+ * an old skill name becomes its guide (SKILL.md -> GUIDE.md, other paths kept
+ * under the guide's folder). `movedFrom` is set when an alias was used. Only
+ * aliases whose target is bundled resolve.
+ */
+export function resolveSkill(
+  name: string,
+  path = 'SKILL.md'
+): { skill: Skill; path: string; movedFrom?: string } | undefined {
+  const direct = findSkill(name);
+  if (direct) return { skill: direct, path };
+  const alias = SKILL_ALIASES[name];
+  const target = alias && findSkill(alias.skill);
+  if (!alias || !target) return undefined;
+  const wanted = path.replace(/\\/g, '/').replace(/^\.\//, '');
+  return {
+    skill: target,
+    path: wanted === 'SKILL.md' || wanted === '' ? `${alias.dir}/GUIDE.md` : `${alias.dir}/${wanted}`,
+    movedFrom: name,
+  };
+}
+
+/**
  * Exact match on a bundled path only. Nothing is read from disk, and a path
  * that is not in the bundle — "../x", an absolute path, a typo — is simply
  * not found, so there is no traversal to defend against.

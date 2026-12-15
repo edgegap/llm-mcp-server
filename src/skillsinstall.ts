@@ -13,7 +13,7 @@ import { execFile } from 'node:child_process';
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
-import { SKILLS_PACK } from './skills.js';
+import { SKILLS_PACK, SKILL_ALIASES } from './skills.js';
 import { SKILLS_CLI, SKILL_NAME_RE, compareVersions, skillVersionOf } from './skillsversion.js';
 import type { InstallKind, InstalledSkill, SkillsEnv, SkillsInstall } from './skillsversion.js';
 
@@ -178,6 +178,26 @@ export async function findSkillsInstalls(env: SkillsEnv): Promise<SkillsInstall[
     ...(resolve(env.cwd) !== resolve(env.home) ? await copiedSkills(env, env.cwd, 'copied into this project,', claimed) : []),
   ];
   return [...managed, ...copies];
+}
+
+/**
+ * Folders still holding a skill that a later pack merged into another one
+ * (SKILL_ALIASES). Updating cannot fix them: the developer deletes the folder
+ * and installs the skill that now holds it, or the old name keeps loading old text.
+ */
+export async function findRetiredSkillCopies(env: SkillsEnv): Promise<Array<{ name: string; dir: string; now: string }>> {
+  const out: Array<{ name: string; dir: string; now: string }> = [];
+  const roots = resolve(env.cwd) !== resolve(env.home) ? [env.home, env.cwd] : [env.home];
+  for (const root of roots) {
+    for (const d of SKILL_DIRS) {
+      for (const [name, alias] of Object.entries(SKILL_ALIASES)) {
+        const dir = join(root, d, name);
+        const text = await env.readText(join(dir, 'SKILL.md'));
+        if (text !== undefined && text.includes(`name: ${name}`)) out.push({ name, dir, now: `${alias.skill} (${alias.dir})` });
+      }
+    }
+  }
+  return out;
 }
 
 /** The commands that update a managed install, as argv lists. Copies have none. */
