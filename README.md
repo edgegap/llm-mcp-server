@@ -17,10 +17,11 @@ Use our MCP server when:
 * **Deploying a dedicated server** - create and update app versions, review available locations, deploy close to your players, and get server IP with ports to test client connection.
 * **Building a CI/CD pipeline** - test your deployments and teardown from a build system.
 * **Troubleshooting a game server issue** - inspect app versions and deployment status, read container logs and CPU/memory utilization, or reproduce a failed deployment.
+* **Running matchmakers and server browsers** - create one from a template, check its configuration, start, stop or restart it, and read its URL and tokens.
 * **Running client-host and peer-to-peer games** - create relay sessions providing NAT punchthrough and avoid connection blocking. Review [Orchestration Models](https://docs.edgegap.com/learn/orchestration/deployments#orchestration) and [Dedicated Servers or Relays?](#dedicated-servers-or-relays) before deciding.
 
 > [!NOTE]
-> Build the Linux server executable in your engine. Matchmakers (upload the configuration the MCP generates), server browser, lobbies, managed clusters, private fleets and billing are managed in the [Edgegap dashboard](https://app.edgegap.com).
+> Build the Linux server executable in your engine. Lobbies, managed clusters, private fleets and billing are managed in the [Edgegap dashboard](https://app.edgegap.com).
 
 > [!NOTE]
 > If you need help, [please reach out to us over Discord](https://discord.gg/MmJf8fWjnt). For live games support see our [ticketing system](https://edgegap.atlassian.net/servicedesk/customer/portal/3).
@@ -204,7 +205,7 @@ The local server runs on your machine with an API token instead of a sign-in. Le
 }
 ```
 
-Needs Node 18+. Pin a version in production (`@edgegap/mcp@0.23.0`) rather than floating on latest. Registered in the official MCP registry as `com.edgegap/mcp` (earlier versions are under `dev.edgegap/mcp`).
+Needs Node 18+. Pin a version in production (`@edgegap/mcp@0.24.0`) rather than floating on latest. Registered in the official MCP registry as `com.edgegap/mcp` (earlier versions are under `dev.edgegap/mcp`).
 
 Generate (and view) your API tokens in [Dashboard - User Settings / Tokens](https://app.edgegap.com/user-settings?tab=tokens).
 
@@ -343,6 +344,26 @@ Your agent picks the right tool from your request. You don't need to name them, 
 | `edgegap_stop_deployment` ● | Stops one deployment, by its exact request ID. No bulk stop. A deployment the agent did not start needs `confirm: true`. |
 | `edgegap_tag_deployment` ● | Adds or removes tags on a running deployment, e.g. to mark a match. The `edgegap-mcp` tag stays. |
 | `edgegap_report_deployment` ● | Reports a deployment to Edgegap with a reason, for a studio's moderation backend. It keeps running. |
+
+### Matchmakers and Server Browsers
+
+A matchmaker groups players into matches and starts a dedicated server for each one. A server browser lists running game servers so players can pick one to join. Each has its own set of tools, named after it: the matchmaker tools are listed, and the server browser tools are the same with `server_browser` in place of `matchmaker` (`edgegap_list_server_browsers`, `edgegap_create_server_browser`, ...). Writes with `dry_run: true` are checked by Edgegap itself, which changes nothing and says what the call would do.
+
+| Tool | What it does |
+| --- | --- |
+| `edgegap_list_matchmakers` | Lists your matchmakers with their status, tier, location and version. Filters by status or by a search on name and description. |
+| `edgegap_get_matchmaker` | Reads one matchmaker in full, with its configuration. |
+| `edgegap_list_matchmaker_templates` | Lists the configuration templates, or reads one with the placeholders to replace. A new configuration starts from one. |
+| `edgegap_list_matchmaker_locations` | Lists the locations a paid tier can run in. |
+| `edgegap_get_matchmaker_openapi` | Reads the OpenAPI document of a running matchmaker: the routes game clients and servers call. |
+| `edgegap_create_matchmaker` ● | Creates a matchmaker, stopped, from a configuration, a version, a tier and, for a paid tier, a location. |
+| `edgegap_update_matchmaker` ● | Changes a stopped matchmaker's name, description, configuration, version, tier or location. |
+| `edgegap_start_matchmaker` ● | Starts a stopped matchmaker. |
+| `edgegap_stop_matchmaker` ● | Stops a running matchmaker, discarding its tickets, groups and backfills. Needs `confirm: true`. |
+| `edgegap_restart_matchmaker` ● | Restarts a running matchmaker, with a new configuration or the current one. A server browser restart takes no configuration. Needs `confirm: true`. |
+| `edgegap_delete_matchmaker` ● | Deletes a stopped matchmaker. Needs `confirm: true`. |
+| `edgegap_regenerate_matchmaker_tokens` ● | Replaces a stopped matchmaker's token, e.g. after it leaked. Needs `confirm: true`. |
+| `edgegap_get_matchmaker_access` | Reads its URL and the token game clients and servers send. A server browser has a client token and a server token. None of them gives access to the Edgegap API. Hidden when `EDGEGAP_READ_ONLY=1`, as it needs the write scope. |
 
 ### Docs and Support (Hosted Server)
 
@@ -543,7 +564,7 @@ npm run sync-scope-catalogue -- <path to the catalogue export>
 | `test/smoke.mjs` | Handshake, tool registration, read-only mode |
 | `test/guards.mjs` | Local validation and allowlist enforcement |
 | `test/elicit.mjs` | Token prompt: accept, refuse acknowledgement, decline, no support |
-| `test/newtools.mjs` | Validator, Dockerfile generator, registry, deployments, relay and matchmaker tools against a local mock API |
+| `test/newtools.mjs` | Validator, Dockerfile generator, registry, deployments, relay, matchmaker and server browser tools against a local mock API |
 | `test/http.mjs` | Self-hosted HTTP server: discovery without a token, per-request tokens, foreign credentials |
 | `test/spec.mjs` | Every endpoint and request-body field the server sends is in `spec/` (write tools checked by dry run) |
 | `test/snapshot.mjs` | Tool names, descriptions, schemas and the instructions match `test/tools.snapshot.json`; `npm run snapshot:update` after a deliberate change |
