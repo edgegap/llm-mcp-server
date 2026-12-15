@@ -4997,10 +4997,10 @@ export function registerTools(
       {
         title: 'Get a server browser\'s URL and tokens',
         description:
-          'Get a server browser\'s URL and tokens. client_token is for game clients and only reaches the monitor ' +
-          'and seat reservation routes, so it can ship in a game client. server_token is for game servers and ' +
-          'reaches every route. Neither gives access to the Edgegap API. The URL is set only while it is ' +
-          'running.',
+          'Get a server browser\'s URL and tokens. client_token is for game clients and reaches only the routes ' +
+          'made for them, so it can ship in a game client. server_token is for game servers, reaches every ' +
+          'route, and never goes in a client. edgegap_get_server_browser_openapi shows which token each route ' +
+          'takes. Neither gives access to the Edgegap API. The URL is set only while it is running.',
         inputSchema: { id: serverBrowserIdParam },
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       },
