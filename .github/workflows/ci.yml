@@ -50,3 +50,57 @@ jobs:
         with:
           node-version: 22
       - run: npm audit --omit=dev --audit-level=high
+
+  # Every push to main that passes the jobs above goes to the staging Worker
+  # (env.staging in worker/wrangler.jsonc: mcp-staging.edgegap.dev, staging
+  # auth and API). The GitHub environment "staging" holds the Cloudflare deploy
+  # credentials. The Worker's own secrets are set with `wrangler secret put`
+  # and a deploy keeps them.
+  deploy-staging:
+    if: github.event_name == 'push'
+    needs: [test, windows, audit]
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://mcp-staging.edgegap.dev/mcp
+    # One deploy at a time.
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    steps:
+      # npm ci runs dependency install scripts; keep the GitHub token out of
+      # the checkout's git config.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Runs of two quick merges can finish out of order. Deploy only the
+      # commit at the tip of main, so staging never moves back to an older one;
+      # the newer commit's own run deploys it.
+      - name: Check this commit is the tip of main
+        id: tip
+        run: |
+          tip=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ -z "$tip" ]; then
+            echo "::error::Could not read the tip of main."
+            exit 1
+          elif [ "$tip" = "$GITHUB_SHA" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Not deployed: main has moved on to $tip, and its run deploys staging."
+          fi
+
+      - if: steps.tip.outputs.deploy == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.tip.outputs.deploy == 'true'
+        run: npm ci --no-audit --no-fund
+      - if: steps.tip.outputs.deploy == 'true'
+        run: npx wrangler deploy --config worker/wrangler.jsonc --env staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - if: steps.tip.outputs.deploy == 'true'
+        run: node scripts/check-hosted.mjs https://mcp-staging.edgegap.dev
