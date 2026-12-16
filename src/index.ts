@@ -4,8 +4,9 @@
  *
  * Exposes curated tools covering the path from "I have a headless server
  * build" to "players are connected to it" — Dockerfile checks, registry push,
- * deploy, relays for peer-to-peer games, and a matchmaker config — so a coding
- * agent can take a developer through it without reading the API reference.
+ * deploy, relays for peer-to-peer games, matchmakers and server browsers —
+ * so a coding agent can take a developer through it without reading the API
+ * reference.
  *
  * Transport is stdio, which is what Claude Code, Cursor, Codex and VS Code use
  * for locally configured servers.
@@ -19,7 +20,7 @@ import { registerTools, serverInstructions } from './tools.js';
 import { VERSION } from './version.js';
 import { TokenProvider, warnIfTokenInArgv } from './auth.js';
 import { skillsCheckFromEnv } from './skillsversion.js';
-import { defaultSkillsEnv, findSkillsInstalls, replaceFromBundle, updateCommands } from './skillsinstall.js';
+import { defaultSkillsEnv, findRetiredSkillCopies, findSkillsInstalls, replaceFromBundle, updateCommands } from './skillsinstall.js';
 
 async function main(): Promise<void> {
   let config;
@@ -51,7 +52,7 @@ async function main(): Promise<void> {
   registerTools(server, client, config, auth, {
     skillsCheck: skillsCheckFromEnv(process.env),
     // Only this local server looks at the developer's installed skills.
-    localSkills: { env: defaultSkillsEnv(), findSkillsInstalls, updateCommands, replaceFromBundle },
+    localSkills: { env: defaultSkillsEnv(), findSkillsInstalls, updateCommands, replaceFromBundle, findRetiredSkillCopies },
   });
 
   if (!config.envToken) {

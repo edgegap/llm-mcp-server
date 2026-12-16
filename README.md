@@ -17,25 +17,26 @@ Use our MCP server when:
 * **Deploying a dedicated server** - create and update app versions, review available locations, deploy close to your players, and get server IP with ports to test client connection.
 * **Building a CI/CD pipeline** - test your deployments and teardown from a build system.
 * **Troubleshooting a game server issue** - inspect app versions and deployment status, read container logs and CPU/memory utilization, or reproduce a failed deployment.
+* **Running matchmakers and server browsers** - create one from a template, check its configuration, start, stop or restart it, and read its URL and tokens.
 * **Running client-host and peer-to-peer games** - create relay sessions providing NAT punchthrough and avoid connection blocking. Review [Orchestration Models](https://docs.edgegap.com/learn/orchestration/deployments#orchestration) and [Dedicated Servers or Relays?](#dedicated-servers-or-relays) before deciding.
 
 > [!NOTE]
-> Build the Linux server executable in your engine. Matchmakers (upload the configuration the MCP generates), server browser, lobbies, managed clusters, private fleets and billing are managed in the [Edgegap dashboard](https://app.edgegap.com).
+> Build the Linux server executable in your engine. Lobbies, managed clusters, private fleets and billing are managed in the [Edgegap dashboard](https://app.edgegap.com).
 
 > [!NOTE]
 > If you need help, [please reach out to us over Discord](https://discord.gg/MmJf8fWjnt). For live games support see our [ticketing system](https://edgegap.atlassian.net/servicedesk/customer/portal/3).
 
 ## 🎮 What Your Agent Can Build
 
-The server ships with 31 [agent skills](#-skills), each a step-by-step workflow for one engine, backend or tool. Your agent loads the one that matches your project:
+The server ships with 29 [agent skills](#-skills), each a step-by-step workflow for one engine, backend or tool. Your agent loads the one that matches your project:
 
 | | Covered |
 | --- | --- |
-| **Engines and netcode** | [Unity](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-unity) (Mirror), [Netcode for GameObjects](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-ngo), [FishNet](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-fishnet), [PurrNet](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-purrnet), [Photon Fusion 2](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-fusion) ([Simple FPS](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-fusion-simplefps)), [Unreal Engine](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-unreal) ([EOS Voice](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-eos-voice)), [Godot 4](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-godot), [Cocos Creator](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-cocos), [Three.js and web games](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-threejs), [WebAssembly physics](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-browser-wasm) (Rapier, Box2D, Jolt), any other engine through [`edgegap`](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap) |
+| **Engines and netcode** | [Unity](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-unity) (Mirror), [Netcode for GameObjects](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-ngo), [FishNet](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-fishnet), [PurrNet](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-purrnet), [Photon Fusion 2](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-fusion) ([Simple FPS](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-fusion/guides/simplefps)), [Unreal Engine](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-unreal) ([EOS Voice](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-unreal/guides/eos-voice)), [Godot 4](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-godot), [Cocos Creator](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-cocos), [Three.js and web games](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-threejs), [WebAssembly physics](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-browser-wasm) (Rapier, Box2D, Jolt), any other engine through [`edgegap`](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap) |
 | **Game backends** | [Nakama](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-nakama), [Colyseus](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-colyseus), [PlayFab](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-playfab), [Supabase](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-supabase), [Unity Gaming Services Matchmaker](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-ugs-matchmaker) |
 | **AI game makers** | [Claude, ChatGPT and Gemini chat games](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-chat-canvas), [Manus](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-manus), [fal.ai](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-fal), [vibe-coded games](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-vibe-coded) (Cursor, Codex, Lovable, Bolt and others) |
 | **Hosting services** | [Matchmaking](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-matchmaking) (parties, regions, backfill), [Relays](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-relays) for host/client games, [Deploy API backends](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-deployments-api), CI with [edgegap/deploy-action](https://github.com/edgegap/deploy-action) ([launch checklist](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-launch)), [public sample projects](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-samples) |
-| **Every project** | [Server design](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-server-design), [Dockerfiles and registry](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-containerize), [local parity tests](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-local-testing), [troubleshooting](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-troubleshoot) |
+| **Every project** | [Server design](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-containerize/guides/server-design), [Dockerfiles and registry](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-containerize), [local parity tests](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-containerize/guides/local-testing), [troubleshooting](https://github.com/edgegap/llm-agent-skills/tree/main/skills/edgegap-troubleshoot) |
 
 <a id="dedicated-servers-or-relays"></a>
 
@@ -204,7 +205,7 @@ The local server runs on your machine with an API token instead of a sign-in. Le
 }
 ```
 
-Needs Node 18+. Pin a version in production (`@edgegap/mcp@0.23.0`) rather than floating on latest. Registered in the official MCP registry as `com.edgegap/mcp` (earlier versions are under `dev.edgegap/mcp`).
+Needs Node 18+. Pin a version in production (`@edgegap/mcp@0.25.1`) rather than floating on latest. Registered in the official MCP registry as `com.edgegap/mcp` (earlier versions are under `dev.edgegap/mcp`).
 
 Generate (and view) your API tokens in [Dashboard - User Settings / Tokens](https://app.edgegap.com/user-settings?tab=tokens).
 
@@ -260,8 +261,7 @@ The server includes the [Edgegap agent skills](https://github.com/edgegap/llm-ag
 | `edgegap-ngo` | Unity with Netcode for GameObjects end to end: server start and self-stop, Find Match panel, Boss Room adapter, matchmaker. |
 | `edgegap-fishnet` | Unity with FishNet end to end: headless server, Bayou/WebGL, matchmaker, end-to-end test. |
 | `edgegap-purrnet` | Unity with PurrNet end to end: dedicated server, connect panel, matchmaker, end-to-end test. |
-| `edgegap-fusion` | Unity with Photon Fusion 2 end to end: IL2CPP Linux server, server bound to 0.0.0.0, Edgegap deployment, BR200 kit. |
-| `edgegap-fusion-simplefps` | Photon's Simple FPS sample on Edgegap dedicated servers. |
+| `edgegap-fusion` | Unity with Photon Fusion 2 end to end: IL2CPP Linux server, server bound to 0.0.0.0, Edgegap deployment, BR200 kit, Photon's Simple FPS sample. |
 | `edgegap-godot` | Godot 4 with a Godot dedicated server: headless export, ENet or WebSocket, matchmaker. |
 | `edgegap-colyseus` | Colyseus servers on Edgegap, direct or through the matchmaker. |
 | `edgegap-nakama` | Nakama as the backend, starting Edgegap servers for its matches. |
@@ -269,11 +269,8 @@ The server includes the [Edgegap agent skills](https://github.com/edgegap/llm-ag
 | `edgegap-threejs` | Three.js and other browser games with their own Node.js server. |
 | `edgegap-matchmaking` | Matchmaking design for any engine: who owns it, profiles, parties, region selection, backfill, third-party matchmakers. |
 | `edgegap-manus` | Browser games built with Manus: backend matchmaking, Steam sign-in, signed join tokens, Node WebSocket server. |
-| `edgegap-unreal` | Unreal Engine end to end: source engine, Linux server, matchmaker, end-to-end test. |
-| `edgegap-eos-voice` | Voice chat for an Unreal game on Edgegap with EOS Voice: server-side room tokens, match and team rooms. |
-| `edgegap-server-design` | Authoritative server design and the deployment lifecycle. |
-| `edgegap-containerize` | The container contract, Dockerfiles, registries, app versions. |
-| `edgegap-local-testing` | Parity tests on your machine, then one smoke-test deployment. |
+| `edgegap-unreal` | Unreal Engine end to end: source engine, Linux server, matchmaker, end-to-end test, EOS Voice chat. |
+| `edgegap-containerize` | Authoritative server design, the container contract, Dockerfiles, registries, app versions, parity tests before one smoke-test deployment. |
 | `edgegap-troubleshoot` | Pull errors, crash loops, out-of-memory, clients that can't connect. |
 | `edgegap-deployments-api` | Backend code that deploys servers: webhooks, cleanup, Nakama, PlayFab, UGS, EOS. |
 | `edgegap-launch` | Launch checklist, rollouts, caching, cost control. |
@@ -343,6 +340,26 @@ Your agent picks the right tool from your request. You don't need to name them, 
 | `edgegap_stop_deployment` ● | Stops one deployment, by its exact request ID. No bulk stop. A deployment the agent did not start needs `confirm: true`. |
 | `edgegap_tag_deployment` ● | Adds or removes tags on a running deployment, e.g. to mark a match. The `edgegap-mcp` tag stays. |
 | `edgegap_report_deployment` ● | Reports a deployment to Edgegap with a reason, for a studio's moderation backend. It keeps running. |
+
+### Matchmakers and Server Browsers
+
+A matchmaker groups players into matches and starts a dedicated server for each one. A server browser lists running game servers so players can pick one to join. Each has its own set of tools, named after it: the matchmaker tools are listed, and the server browser tools are the same with `server_browser` in place of `matchmaker` (`edgegap_list_server_browsers`, `edgegap_create_server_browser`, ...). Writes with `dry_run: true` are checked by Edgegap itself, which changes nothing and says what the call would do.
+
+| Tool | What it does |
+| --- | --- |
+| `edgegap_list_matchmakers` | Lists your matchmakers with their status, tier, location and version. Filters by status or by a search on name and description. |
+| `edgegap_get_matchmaker` | Reads one matchmaker in full, with its configuration. |
+| `edgegap_list_matchmaker_templates` | Lists the configuration templates, or reads one with the placeholders to replace. A new configuration starts from one. |
+| `edgegap_list_matchmaker_locations` | Lists the locations a paid tier can run in. |
+| `edgegap_get_matchmaker_openapi` | Reads the OpenAPI document of a running matchmaker: the routes game clients and servers call. |
+| `edgegap_create_matchmaker` ● | Creates a matchmaker, stopped, from a configuration, a version, a tier and, for a paid tier, a location. |
+| `edgegap_update_matchmaker` ● | Changes a stopped matchmaker's name, description, configuration, version, tier or location. |
+| `edgegap_start_matchmaker` ● | Starts a stopped matchmaker. |
+| `edgegap_stop_matchmaker` ● | Stops a running matchmaker, discarding its tickets, groups and backfills. Needs `confirm: true`. |
+| `edgegap_restart_matchmaker` ● | Restarts a running matchmaker, with a new configuration or the current one. A server browser restart takes no configuration. Needs `confirm: true`. |
+| `edgegap_delete_matchmaker` ● | Deletes a stopped matchmaker. Needs `confirm: true`. |
+| `edgegap_regenerate_matchmaker_tokens` ● | Replaces a stopped matchmaker's token, e.g. after it leaked. Needs `confirm: true`. |
+| `edgegap_get_matchmaker_access` | Reads its URL and the token game clients and servers send. A server browser has a client token and a server token. None of them gives access to the Edgegap API. Hidden when `EDGEGAP_READ_ONLY=1`, as it needs the write scope. |
 
 ### Docs and Support (Hosted Server)
 
@@ -543,7 +560,7 @@ npm run sync-scope-catalogue -- <path to the catalogue export>
 | `test/smoke.mjs` | Handshake, tool registration, read-only mode |
 | `test/guards.mjs` | Local validation and allowlist enforcement |
 | `test/elicit.mjs` | Token prompt: accept, refuse acknowledgement, decline, no support |
-| `test/newtools.mjs` | Validator, Dockerfile generator, registry, deployments, relay and matchmaker tools against a local mock API |
+| `test/newtools.mjs` | Validator, Dockerfile generator, registry, deployments, relay, matchmaker and server browser tools against a local mock API |
 | `test/http.mjs` | Self-hosted HTTP server: discovery without a token, per-request tokens, foreign credentials |
 | `test/spec.mjs` | Every endpoint and request-body field the server sends is in `spec/` (write tools checked by dry run) |
 | `test/snapshot.mjs` | Tool names, descriptions, schemas and the instructions match `test/tools.snapshot.json`; `npm run snapshot:update` after a deliberate change |

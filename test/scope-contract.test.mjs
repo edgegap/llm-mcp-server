@@ -44,9 +44,9 @@ const TOKEN_MODE_ONLY = {
 
 // ------------------------------------------------------------ catalogue ----
 
-/** "GET /v1/app/{}" for a catalogue route ("<app_name>") or a recorded one (PARAM). */
+/** "GET /v1/app/{}" for a catalogue route ("<app_name>" or "{id:guid}") or a recorded one (PARAM). */
 const PARAM = '__param__';
-const routeKey = (method, path) => `${method} ${path.replace(/<[^>]+>/g, '{}').replaceAll(PARAM, '{}')}`;
+const routeKey = (method, path) => `${method} ${path.replace(/<[^>]+>|\{[^}]+\}/g, '{}').replaceAll(PARAM, '{}')}`;
 
 const routePermission = new Map(catalogue.routes.map((r) => [routeKey(r.method, r.path), r.permission]));
 
@@ -262,7 +262,7 @@ test('the scan sees every tool and every client method', () => {
   assert.deepEqual([...TOOL_METHODS.keys()].sort(), [...SNAPSHOT_TOOLS].sort(), 'tools registered in src/tools.ts vs test/tools.snapshot.json');
   for (const [method, routes] of CLIENT_ROUTES) {
     assert.ok(routes.length > 0, `EdgegapClient.${method} recorded no request: add it to NOT_API or SPECIAL_ARGS`);
-    for (const route of routes) assert.match(route, /^(GET|POST|PUT|PATCH|DELETE) \/v[12]\//, `EdgegapClient.${method}: ${route}`);
+    for (const route of routes) assert.match(route, /^(GET|POST|PUT|PATCH|DELETE) \/v[123]\//, `EdgegapClient.${method}: ${route}`);
   }
   const used = new Set([...TOOL_METHODS.values()].flatMap((m) => [...m]));
   assert.deepEqual([...CLIENT_ROUTES.keys()].filter((m) => !used.has(m)), [], 'client methods no tool calls');

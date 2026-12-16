@@ -9,6 +9,7 @@
 //    its arrays) must be properties of the spec's request schema. Catches a
 //    field the API would silently ignore. Dry runs send nothing.
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
@@ -21,6 +22,7 @@ function check(label, cond, detail = '') {
 const specs = {
   v1: JSON.parse(readFileSync('spec/edgegap-v1-openapi.json', 'utf8')),
   v2: JSON.parse(readFileSync('spec/edgegap-v2-openapi.json', 'utf8')),
+  v3: JSON.parse(readFileSync('spec/edgegap-v3-openapi.json', 'utf8')),
 };
 
 // Endpoints the client calls that Edgegap does not publish. Each one is
@@ -55,8 +57,9 @@ function resolve(spec, schema, depth = 0) {
 }
 
 /** The spec operation for METHOD + a concrete path, or undefined. */
-function findOperation(method, path) {
-  const version = path.startsWith('/v2/') ? 'v2' : 'v1';
+function findOperation(method, pathAndQuery) {
+  const path = pathAndQuery.split('?')[0];
+  const version = path.startsWith('/v2/') ? 'v2' : path.startsWith('/v3/') ? 'v3' : 'v1';
   const local = version === 'v2' ? path.slice(3) : path;
   const spec = specs[version];
   for (const [template, ops] of Object.entries(spec.paths)) {
@@ -69,7 +72,7 @@ function findOperation(method, path) {
 // --------------------------------------------------------------- static ----
 console.log('\nclient endpoints are in the spec');
 const clientSrc = readFileSync('src/client.ts', 'utf8');
-const calls = [...clientSrc.matchAll(/this\.request<[\s\S]*?>\(\s*'(GET|POST|PUT|PATCH|DELETE)',\s*'(v1|v2)',\s*(`[^`]*`|'[^']*')/g)];
+const calls = [...clientSrc.matchAll(/this\.request<[\s\S]*?>\(\s*'(GET|POST|PUT|PATCH|DELETE)',\s*'(v1|v2|v3)',\s*(`[^`]*`|'[^']*')/g)];
 check('found the client\'s requests', calls.length >= 20, `${calls.length}`);
 for (const [, method, version, raw] of calls) {
   const path = (version === 'v2' ? '/v2' : '') + raw.slice(1, -1).replace(/\$\{[^}]+\}/g, 'x');
@@ -83,15 +86,26 @@ for (const [, method, version, raw] of calls) {
 
 // -------------------------------------------------------------- dynamic ----
 console.log('\nwrite-tool request bodies match the spec');
+// v3 dry runs are checked by the API itself, so they reach this stub. It
+// answers only a v3 write sent with dry_run=true; anything else fails the call.
+const stub = createServer((req, res) => {
+  const url = new URL(req.url, 'http://stub');
+  const ok = url.pathname.startsWith('/v3/') && req.method !== 'GET' && url.searchParams.get('dry_run') === 'true';
+  res.writeHead(ok ? 200 : 500, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(ok ? { dry_run: true, transition: 'none', warnings: [] } : { message: 'not a v3 dry run' }));
+});
+await new Promise((r) => stub.listen(0, '127.0.0.1', r));
+
 const c = new Client({ name: 'spec-parity', version: '1.0.0' });
 await c.connect(new StdioClientTransport({
   command: 'node', args: ['dist/index.js'], stderr: 'ignore',
-  // Never contacted: every call below is a dry run.
-  env: { PATH: process.env.PATH, EDGEGAP_API_TOKEN: 'spec-parity-fake-token', EDGEGAP_BASE_URL: 'http://127.0.0.1:9' },
+  env: { PATH: process.env.PATH, EDGEGAP_API_TOKEN: 'spec-parity-fake-token', EDGEGAP_BASE_URL: `http://127.0.0.1:${stub.address().port}` },
 }));
 
 const ports = [{ port: 7777, protocol: 'UDP', name: 'gameport', to_check: true }, { port: 7778, protocol: 'WS', tls_upgrade: true }];
 const env = [{ key: 'GAME_MODE', value: 'ffa' }];
+const managedId = '6fabea90-c203-42ef-973c-e6850d05d8f4';
+const managedConfig = { profiles: {} };
 const full = {
   edgegap_create_app: { name: 'my-game', is_active: true },
   edgegap_update_app: { application: 'my-game', is_active: false },
@@ -128,6 +142,20 @@ const full = {
   edgegap_authorize_relay_user: { session_id: 'abc123-S', user_ip: '203.0.113.2' },
   edgegap_revoke_relay_user: { session_id: 'abc123-S', user_authorization_token: 901 },
   edgegap_delete_relay_session: { session_id: 'abc123-S' },
+  edgegap_create_matchmaker: { name: 'casual', description: 'Test', config: managedConfig, service_version: '1.0.0', tier: 'hobbyist', location: 'chicago' },
+  edgegap_update_matchmaker: { id: managedId, name: 'casual-2', description: '', config: managedConfig, service_version: '1.0.1', tier: 'free', location: null },
+  edgegap_start_matchmaker: { id: managedId },
+  edgegap_stop_matchmaker: { id: managedId },
+  edgegap_restart_matchmaker: { id: managedId, config: managedConfig },
+  edgegap_delete_matchmaker: { id: managedId },
+  edgegap_regenerate_matchmaker_tokens: { id: managedId },
+  edgegap_create_server_browser: { name: 'casual', description: 'Test', config: managedConfig, service_version: '1.0.0', tier: 'hobbyist', location: 'chicago' },
+  edgegap_update_server_browser: { id: managedId, name: 'casual-2', description: '', config: managedConfig, service_version: '1.0.1', tier: 'free', location: null },
+  edgegap_start_server_browser: { id: managedId },
+  edgegap_stop_server_browser: { id: managedId },
+  edgegap_restart_server_browser: { id: managedId },
+  edgegap_delete_server_browser: { id: managedId },
+  edgegap_regenerate_server_browser_tokens: { id: managedId },
 };
 
 const { tools } = await c.listTools();
@@ -168,6 +196,7 @@ for (const [key, args] of Object.entries(full)) {
   }
 }
 await c.close();
+stub.close();
 
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) FAILED.`);
 process.exit(failures === 0 ? 0 : 1);

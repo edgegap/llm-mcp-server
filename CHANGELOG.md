@@ -2,6 +2,35 @@
 
 Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `mcp.edgegap.com`. Dates are npm publish dates. Versions merged but never published (0.5.8, 0.6.0, 0.8.0) shipped as part of the next release. Older entries are summarised from the commit history.
 
+## 0.25.1
+
+- Server instructions: the golden path says the Edgegap Unity plugin does steps 1-3 (build, Dockerfile, push) for Unity projects, as `edgegap-unity` already does, so an agent that skips the skill no longer hand-writes a Unity Dockerfile.
+- `edgegap_generate_dockerfile` for Unreal now runs the packaged server binary directly (`<Project>/Binaries/Linux/<Module>Server` from `Packaged/LinuxServer`) with the project name, `-log`, `-port`, `-stdout` and `-FullStdOutLogOutput`, matching the `edgegap-unreal` skill and the Unreal SDK's build panel. Flags already in `launch_args` are not repeated. A `.sh` executable still gets the CRLF fix, with a note that a script that doesn't `exec` swallows the SIGTERM Edgegap sends on stop. `executable` takes a relative path inside `build_path`; `..` and absolute paths are refused.
+- The validator's CRLF hint no longer names `StartServer.sh`.
+- Covered by `test/newtools.mjs` (Unreal defaults, no duplicated launch args, `.sh` warning, path escape refused) and the tool snapshot.
+
+## 0.25.0
+
+Skills pack 0.51.0: four skills now live inside the skill that covers them (33 skills become 29), with nothing removed.
+
+- `edgegap-server-design` and `edgegap-local-testing` are guides in `edgegap-containerize`, `edgegap-fusion-simplefps` in `edgegap-fusion`, `edgegap-eos-voice` in `edgegap-unreal` (`guides/<name>/GUIDE.md`).
+- The old names keep working: `edgegap_get_skill` with an old name, and `edgegap-skill://<old name>/...` URIs, serve the guide and its files from the new skill, with a note naming the skill to load next time.
+- A guide served by `edgegap_get_skill` lists its own files, relative to its folder.
+- `edgegap_update_skills` reports hand-copied folders of a merged skill (and merged names in `installed_versions`) as `retired_skills`, with what holds them now: updating cannot fix them, so the developer deletes the folder and installs the new skill.
+- Server instructions: Simple FPS routes to `edgegap-fusion` and EOS voice chat to `edgegap-unreal`. One prompt per skill, so the four old prompts are gone.
+
+## 0.24.0
+
+Matchmakers and server browsers, on the local and hosted servers.
+
+- 26 new tools, 13 per service: `edgegap_list_matchmakers`, `edgegap_get_matchmaker`, `edgegap_list_matchmaker_templates`, `edgegap_list_matchmaker_locations`, `edgegap_get_matchmaker_openapi`, `edgegap_create_matchmaker`, `edgegap_update_matchmaker`, `edgegap_start_matchmaker`, `edgegap_stop_matchmaker`, `edgegap_restart_matchmaker`, `edgegap_delete_matchmaker`, `edgegap_regenerate_matchmaker_tokens` and `edgegap_get_matchmaker_access`, and the same with `server_browser` for server browsers.
+- On these tools, `dry_run: true` has Edgegap check the call: it runs the same validation as the real write, changes nothing, and returns the request with what it would do (`transition`) and any `warnings`. Stop, restart, delete and token replacement need `confirm: true`; without it they return that check as a preview.
+- Signed in, they need the new `matchmaker:read`/`matchmaker:write` and `server_browser:read`/`server_browser:write` scopes; the URL and tokens need the write scope. With `EDGEGAP_READ_ONLY=1`, the writes and the access tools are hidden.
+- With `EDGEGAP_APP_ALLOWLIST` set, matchmaker create, update and restart refuse a configuration whose profiles deploy an application outside the list, before anything is sent.
+- `edgegap_build_matchmaker_config` is removed. Start from `edgegap_list_matchmaker_templates`, then `edgegap_create_matchmaker` with `dry_run: true`.
+- Validation errors list every refused field (up to 3000 characters, was 600).
+- The instructions point to the templates tools instead of the removed builder.
+
 ## 0.23.0
 
 Hosted server (`mcp.edgegap.com`) only, following the support agent's new contract of 2026-12-02.
