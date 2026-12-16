@@ -1,0 +1,41 @@
+# Publishes a released version's server.json to the MCP registry
+# (com.edgegap/mcp). The release job in ci.yml does this on every release;
+# run this by hand, with the release tag, when that step failed. It waits for
+# approval on the GitHub environment "production", which holds the registry
+# key, and does nothing if the registry already has the version.
+
+name: Publish to the MCP registry
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish, e.g. v0.26.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      # The tag's server.json, published with the script from this branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: tools
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag }}
+          path: release
+      - name: Publish to the MCP registry
+        working-directory: release
+        env:
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_DNS_KEY }}
+        run: bash "$GITHUB_WORKSPACE/tools/scripts/publish-registry.sh" "${TAG#v}"
