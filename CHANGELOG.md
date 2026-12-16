@@ -2,6 +2,16 @@
 
 Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `mcp.edgegap.com`. Dates are npm publish dates. Versions merged but never published (0.5.8, 0.6.0, 0.8.0) shipped as part of the next release. Older entries are summarised from the commit history.
 
+## 0.25.0
+
+Skills pack 0.51.0: four skills now live inside the skill that covers them (33 skills become 29), with nothing removed.
+
+- `edgegap-server-design` and `edgegap-local-testing` are guides in `edgegap-containerize`, `edgegap-fusion-simplefps` in `edgegap-fusion`, `edgegap-eos-voice` in `edgegap-unreal` (`guides/<name>/GUIDE.md`).
+- The old names keep working: `edgegap_get_skill` with an old name, and `edgegap-skill://<old name>/...` URIs, serve the guide and its files from the new skill, with a note naming the skill to load next time.
+- A guide served by `edgegap_get_skill` lists its own files, relative to its folder.
+- `edgegap_update_skills` reports hand-copied folders of a merged skill (and merged names in `installed_versions`) as `retired_skills`, with what holds them now: updating cannot fix them, so the developer deletes the folder and installs the new skill.
+- Server instructions: Simple FPS routes to `edgegap-fusion` and EOS voice chat to `edgegap-unreal`. One prompt per skill, so the four old prompts are gone.
+
 ## 0.24.0
 
 Matchmakers and server browsers, on the local and hosted servers.

@@ -20,7 +20,7 @@ import { registerTools, serverInstructions } from './tools.js';
 import { VERSION } from './version.js';
 import { TokenProvider, warnIfTokenInArgv } from './auth.js';
 import { skillsCheckFromEnv } from './skillsversion.js';
-import { defaultSkillsEnv, findSkillsInstalls, replaceFromBundle, updateCommands } from './skillsinstall.js';
+import { defaultSkillsEnv, findRetiredSkillCopies, findSkillsInstalls, replaceFromBundle, updateCommands } from './skillsinstall.js';
 
 async function main(): Promise<void> {
   let config;
@@ -52,7 +52,7 @@ async function main(): Promise<void> {
   registerTools(server, client, config, auth, {
     skillsCheck: skillsCheckFromEnv(process.env),
     // Only this local server looks at the developer's installed skills.
-    localSkills: { env: defaultSkillsEnv(), findSkillsInstalls, updateCommands, replaceFromBundle },
+    localSkills: { env: defaultSkillsEnv(), findSkillsInstalls, updateCommands, replaceFromBundle, findRetiredSkillCopies },
   });
 
   if (!config.envToken) {
