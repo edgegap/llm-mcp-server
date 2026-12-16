@@ -217,48 +217,13 @@ jobs:
           gh workflow run mcpb.yml -f tag="$TAG"
           gh workflow run docker.yml --ref "$TAG"
 
-      # The MCP registry refuses a version npm doesn't list yet, and npm takes
-      # a few minutes to list a new one.
-      - name: Wait for npm to list the version
-        run: |
-          for _ in $(seq 1 40); do
-            if curl -fsS -o /dev/null "https://registry.npmjs.org/@edgegap/mcp/$VERSION"; then
-              echo "npm lists $VERSION."
-              exit 0
-            fi
-            sleep 30
-          done
-          echo "::error::npm doesn't list $VERSION after 20 minutes. Check the \"Publish to npm\" run, then re-run this job."
-          exit 1
-
-      - name: Install mcp-publisher
-        env:
-          MCP_PUBLISHER_VERSION: 1.8.33
-          MCP_PUBLISHER_SHA256: 826bc9bcb14468966d32860c3009b1f47457ada2a07315d33e7a48efebb423d2
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/mcp-publisher.tar.gz" \
-            "https://github.com/modelcontextprotocol/registry/releases/download/v$MCP_PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
-          echo "$MCP_PUBLISHER_SHA256  $RUNNER_TEMP/mcp-publisher.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/mcp-publisher.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
-
-      # The com.edgegap namespace is proven by an MCPv1 TXT record on
-      # edgegap.com; mcp-publisher reads the matching private key from
-      # MCP_PRIVATE_KEY.
+      # Waits for npm to list the version, then publishes server.json; skips
+      # when the registry already has it. publish-registry.yml runs the same
+      # script by hand for a tag.
       - name: Publish to the MCP registry
         env:
           MCP_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_DNS_KEY }}
-        run: |
-          name=$(node -p "encodeURIComponent(require('./server.json').name)")
-          status=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.modelcontextprotocol.io/v0/servers/$name/versions/$VERSION")
-          if [ "$status" = 200 ]; then
-            echo "The MCP registry already has $VERSION."
-            exit 0
-          elif [ "$status" != 404 ]; then
-            echo "::error::The MCP registry answered HTTP $status."
-            exit 1
-          fi
-          "$RUNNER_TEMP/mcp-publisher" login dns --domain edgegap.com
-          "$RUNNER_TEMP/mcp-publisher" publish
+        run: bash scripts/publish-registry.sh "$VERSION"
 
       - name: Summary
         run: |
