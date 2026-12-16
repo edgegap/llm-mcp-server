@@ -2,6 +2,13 @@
 
 Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `mcp.edgegap.com`. Dates are npm publish dates. Versions merged but never published (0.5.8, 0.6.0, 0.8.0) shipped as part of the next release. Older entries are summarised from the commit history.
 
+## 0.25.1
+
+- Server instructions: the golden path says the Edgegap Unity plugin does steps 1-3 (build, Dockerfile, push) for Unity projects, as `edgegap-unity` already does, so an agent that skips the skill no longer hand-writes a Unity Dockerfile.
+- `edgegap_generate_dockerfile` for Unreal now runs the packaged server binary directly (`<Project>/Binaries/Linux/<Module>Server` from `Packaged/LinuxServer`) with the project name, `-log`, `-port`, `-stdout` and `-FullStdOutLogOutput`, matching the `edgegap-unreal` skill and the Unreal SDK's build panel. Flags already in `launch_args` are not repeated. A `.sh` executable still gets the CRLF fix, with a note that a script that doesn't `exec` swallows the SIGTERM Edgegap sends on stop. `executable` takes a relative path inside `build_path`; `..` and absolute paths are refused.
+- The validator's CRLF hint no longer names `StartServer.sh`.
+- Covered by `test/newtools.mjs` (Unreal defaults, no duplicated launch args, `.sh` warning, path escape refused) and the tool snapshot.
+
 ## 0.25.0
 
 Skills pack 0.51.0: four skills now live inside the skill that covers them (33 skills become 29), with nothing removed.
