@@ -76,8 +76,11 @@ they do not remove it.
 `EDGEGAP_APP_ALLOWLIST` is enforced by the tools that create something in, change,
 delete or deploy from an application: `edgegap_create_app`, `edgegap_create_app_version`,
 `edgegap_update_app_version`, `edgegap_delete_app_version`, `edgegap_delete_app`,
-`edgegap_link_pull_profile`, `edgegap_deploy`, and `edgegap_build_matchmaker_config`
-(whose config tells a matchmaker which version to deploy).
+`edgegap_link_pull_profile`, `edgegap_deploy`, and `edgegap_create_matchmaker`,
+`edgegap_update_matchmaker` and `edgegap_restart_matchmaker`, which read the
+application each profile deploys from the configuration
+(`profiles.<profile>.application.name`, the same in every configuration
+version). A server browser's configuration names no application.
 
 Reads are not covered: `edgegap_list_apps` and `edgegap_list_app_versions` work on
 any application. Until 0.3.3 `edgegap_list_app_versions` was blocked too, which
@@ -120,6 +123,58 @@ the mutating tools at all, or point the agent at a separate non-production
 organization. Both are unaffected by this gap.
 
 Reported by Syed Anas Mohiuddin, September 2026.
+
+## The support agent
+
+On the hosted server, `edgegap_search_docs`, `edgegap_ask_support` and `edgegap_open_ticket` call
+Edgegap's support agent (`src/support.ts`): `POST /docs/search`, and `POST /a2a` with the A2A
+protocol's `message/send`.
+
+The hosted server holds one credential of its own here: `SUPPORT_AGENT_KEY`, the service key the
+support agent admits it with. It is not an Edgegap API credential and gives no access to any account.
+What the support agent is told about the caller:
+
+- **Signed in, the developer's own access token**, in `X-Edgegap-User-Token` beside the service
+  key: the token the request to this server carried, as received, after this server verified it. The
+  support agent checks its signature, issuer and expiry against `auth.edgegap.com` itself and takes
+  the organization and the person from it. It accepts a token made out to this server only beside the
+  service key, only to learn who is asking, and calls nothing with it. This is the one place the
+  hosted server sends the access token anywhere but the Edgegap API. It is deliberate: a header this
+  server wrote (`X-Edgegap-Org`, `X-Edgegap-User`, used until 0.22.1) made the service key enough to
+  speak for any organization; with the token, the service key alone speaks for none.
+- **Nothing else.** No header and no tool argument names an organization or a person, so a call can
+  only reach the memory of the organization whose member made it.
+- **Signed out, no token.** The support agent then answers from product knowledge alone.
+
+The token goes in a header and never in a body, is never logged, and is removed from any result that
+would echo it, like the service key. The question itself is sent, and the support agent keeps the
+conversation, with the organization it came from when signed in; its staff can read it. The tool
+description says so, and tells the agent to leave secrets out. Analytics records that the tool was
+called, how the answer was classified, how many sources and missing keys it had, never the question,
+the answer, the conversation's id or an email address.
+
+**Conversations.** The support agent issues the A2A `contextId` of a conversation and keeps its last
+turns; a message that carries the id continues it. This server keeps no state, so the caller holds
+the id between calls and passes it back as `context_id`, exactly as the support agent issued it.
+Whose conversation it is stays the support agent's decision: it binds a conversation to the
+organization and person of the first token that continues it, forward only, and answers anyone else
+(another person, another organization, or nobody once it is bound) with `-32050`, context not found,
+the same answer as for an id it never issued. This server adds no check of its own (until 0.22.1 it
+sealed the id to the caller's organization, which also stopped a conversation started signed out from
+being continued after signing in). It only refuses, before sending, a value that could not be an id.
+On `-32050` the tools say the conversation is gone, or expired after 30 idle days, and to start over
+without a `context_id`.
+
+**Clarifications.** A `clarify` answer lists what it needs as keys (`metadata.missing`). The tool
+returns each with where it usually comes from, a tool of this server or the developer
+(`MISSING_SOURCES`), so the calling agent fetches what it can before asking the person.
+
+**Tickets.** `edgegap_open_ticket` is the same call with `metadata.openTicket: true`, and the only
+one that sends it: a question never opens a ticket. It needs a sign-in (the gate answers 401 signed
+out) and no scope, since it calls no Edgegap API route. It is not read-only, and takes `dry_run`.
+`contact_email` is sent as `metadata.contactEmail` and only says where support writes.
+
+The local server and the Docker image have no service key and do not register these tools.
 
 ## Why relays are not the default
 
@@ -217,7 +272,10 @@ tag, send nothing unless the call carries `confirm: true`. Without it they run
 their local checks and return `status: "confirmation_required"` with a preview
 (the deployment's application, version and location; the versions an
 application delete takes with it), as a normal result rather than an error, so
-the agent shows it to the developer instead of retrying. Stopping a deployment
+the agent shows it to the developer instead of retrying. The matchmaker and
+server browser stop, restart, delete and token replacement tools need it too;
+their preview is Edgegap's own check of the call, so it sends a dry run that
+changes nothing. Stopping a deployment
 this server started needs no confirm: it is the cleanup every task ends with,
 and a speed bump there would teach agents to pass `confirm: true` by reflex.
 `dry_run` is unchanged and needs no confirm. The parameter is a speed bump for a
@@ -261,8 +319,21 @@ the API rejects. The field and operator lists come from the
 ## Scope
 
 Not exposed, on purpose: smart fleets, ACL/whitelist entries, DNS
-configuration, bulk stop, PATCH on a running deployment (marked as a warning
-in the spec), and matchmaker lifecycle (start, stop, delete).
+configuration, bulk stop, and PATCH on a running deployment (marked as a warning
+in the spec).
+
+Moved into scope in 0.24.0, because Edgegap now has an API for them:
+matchmakers and server browsers, their whole lifecycle, on the v3 API. Each
+service has its own tools rather than one set with a service argument: their
+configurations, tokens and restart differ, and a tool per service keeps every
+signature exact. `dry_run` on these tools asks Edgegap to check the call, so
+it runs the same validation as the real write and changes nothing; stop,
+restart, delete and token replacement need `confirm: true`, and without it
+return that check as a preview. Their scopes are `matchmaker:*` and
+`server_browser:*`; reading the URL and tokens needs the write scope, as the
+API requires. They replace `edgegap_build_matchmaker_config`, which wrote a
+configuration to upload in the dashboard: templates and the API's own check
+cover it for every version.
 
 Moved into scope in 0.15.0, so test resources can be cleaned up without the
 dashboard (a live test left an Endpoint Storage behind): deleting one pull
@@ -287,7 +358,7 @@ exact tag per call, no wildcards, no bulk delete.
 
 These belong to studios already operating on the platform, not to a developer
 getting a first game online. Dockerfile generation and validation, registry
-push, a basic matchmaker config, and relays were moved in scope because agents
+push, and relays were moved in scope because agents
 hit them before the first deploy, not after.
 
 ## Known limitation: asking for the token at all

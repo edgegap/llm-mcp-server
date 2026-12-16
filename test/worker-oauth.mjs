@@ -34,6 +34,9 @@ const hmac = (value) => createHmac('sha256', SALT).update(value).digest('hex').s
 const apiCalls = [];
 const events = [];
 const raws = [];
+/** Every call to the stand-in support agent: its path, headers and raw body. */
+const supportCalls = [];
+const SUPPORT_KEY = 'test-support-service-key';
 const orgOf = (authorization) => {
   try {
     return String(JSON.parse(Buffer.from(authorization.split(' ')[1].split('.')[1], 'base64url').toString()).org);
@@ -60,6 +63,13 @@ const upstream = http.createServer((req, res) => {
         for (const e of body.batch ?? [body]) events.push(e);
       } catch {}
       return send(200, { status: 'Ok' });
+    }
+    if (req.url === '/a2a' || req.url === '/docs/search') {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      supportCalls.push({ url: req.url, headers: req.headers, raw });
+      if (req.headers.authorization !== `Bearer ${SUPPORT_KEY}`) return send(401, {});
+      if (req.url === '/docs/search') return send(200, { results: [{ title: 'Ports', heading: 'TLS', url: 'https://docs.edgegap.com/docs/ports#tls', source: 'docs', content: 'TLS upgrade' }] });
+      return send(200, { jsonrpc: '2.0', id: JSON.parse(raw).id, result: { kind: 'message', role: 'agent', messageId: 'run', contextId: 'ctx-worker', parts: [{ kind: 'text', text: `answer for org ${req.headers['x-edgegap-user-token'] ? orgOf(`Bearer ${req.headers['x-edgegap-user-token']}`) : 'none'}${JSON.parse(raw).params.message.metadata?.openTicket ? ', ticket requested' : ''}` }], metadata: { kind: 'answer', missing: [], sources: [] } } });
     }
     const org = orgOf(req.headers.authorization ?? '');
     apiCalls.push({ url: req.url, auth: req.headers.authorization, org });
@@ -124,6 +134,8 @@ const oauthVars = (base) => [
   `POSTHOG_HOST:${UPSTREAM}`,
   `TELEMETRY_SALT:${SALT}`,
   `TELEMETRY_INTERNAL_IDS:org_${hmac(ORG_A)}`,
+  `SUPPORT_AGENT_URL:${UPSTREAM}`,
+  `SUPPORT_AGENT_KEY:${SUPPORT_KEY}`,
 ];
 
 let w = await startWorker(oauthVars);
@@ -155,16 +167,57 @@ try {
   const other = await fetch(`${w.base}/elsewhere`, { headers: { Accept: html } });
   check('other paths still 404', other.status === 404);
 
+  console.log('\ndiscovery: server card, mcp.json, AI catalog, agent card');
+  const card = await fetch(`${w.base}/mcp/server-card`, { headers: { Accept: 'application/mcp-server-card+json' } });
+  const cardDoc = await card.json();
+  check('GET /mcp/server-card: the Server Card, its media type, CORS, caching and an ETag', card.status === 200 && card.headers.get('content-type') === 'application/mcp-server-card+json' && card.headers.get('access-control-allow-origin') === '*' && card.headers.get('cache-control') === 'public, max-age=3600' && !!card.headers.get('etag') && cardDoc.name === 'com.edgegap/mcp' && cardDoc.$schema === 'https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json', `${card.status} ${card.headers.get('content-type')} ${JSON.stringify(cardDoc).slice(0, 200)}`);
+  check('  its remote is this host\'s own MCP URL, streamable-http', JSON.stringify(cardDoc.remotes) === JSON.stringify([{ type: 'streamable-http', url: RESOURCE }]), JSON.stringify(cardDoc.remotes));
+  const notModified = await fetch(`${w.base}/mcp/server-card`, { headers: { 'If-None-Match': card.headers.get('etag') } });
+  check('  If-None-Match with its ETag: 304', notModified.status === 304);
+  for (const path of ['/.well-known/mcp.json', '/.well-known/mcp/server-card.json']) {
+    const res = await fetch(`${w.base}${path}`);
+    const doc = await res.json();
+    check(`GET ${path}: the same card as application/json`, res.status === 200 && res.headers.get('content-type') === 'application/json' && JSON.stringify(doc) === JSON.stringify(cardDoc), `${res.status} ${res.headers.get('content-type')}`);
+  }
+  const catalog = await fetch(`${w.base}/.well-known/ai-catalog.json`);
+  const catalogDoc = await catalog.json();
+  check('GET /.well-known/ai-catalog.json: one entry pointing at the card', catalog.status === 200 && catalog.headers.get('content-type') === 'application/ai-catalog+json' && catalogDoc.entries?.length === 1 && catalogDoc.entries[0].type === 'application/mcp-server-card+json' && catalogDoc.entries[0].url === `${RESOURCE}/server-card`, JSON.stringify(catalogDoc));
+  const agentCard = await fetch(`${w.base}/.well-known/agent-card.json`, { redirect: 'manual' });
+  check('GET /.well-known/agent-card.json: 302 to the support agent\'s card', agentCard.status === 302 && agentCard.headers.get('location') === `${UPSTREAM}/.well-known/agent-card.json` && agentCard.headers.get('access-control-allow-origin') === '*', `${agentCard.status} ${agentCard.headers.get('location')}`);
+  const cardPost = await fetch(`${w.base}/mcp/server-card`, { method: 'POST', body: '{}' });
+  check('POST /mcp/server-card: 405, never the MCP handler', cardPost.status === 405);
+
   console.log('\nlazy authentication');
   const init = await w.post('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '2.1.0' } });
   check('initialize: 200 signed out, OAuth instructions', init.status === 200 && /signs in with Edgegap/.test(init.json?.result?.instructions ?? ''), `${init.status}`);
   const list = await w.post('tools/list', {});
   const names = (list.json?.result?.tools ?? []).map((t) => t.name);
-  check('tools/list: 200 signed out, 40 tools, every relay tool hidden', list.status === 200 && names.length === 40 && names.includes('edgegap_deploy') && names.includes('edgegap_get_registry_credentials') && !names.some((n) => n.includes('relay')), `${list.status} ${names.length}`);
+  check('tools/list: 200 signed out, 68 tools, every relay tool hidden', list.status === 200 && names.length === 68 && names.includes('edgegap_open_ticket') && names.includes('edgegap_ask_support') && names.includes('edgegap_search_docs') && names.includes('edgegap_deploy') && names.includes('edgegap_get_registry_credentials') && !names.some((n) => n.includes('relay')), `${list.status} ${names.length}`);
   const schemes = Object.fromEntries((list.json?.result?.tools ?? []).map((t) => [t.name, JSON.stringify(t._meta?.securitySchemes)]));
   check('tools/list: every tool declares _meta.securitySchemes', Object.values(schemes).every((x) => x !== undefined) && schemes.edgegap_generate_dockerfile === '[{"type":"noauth"}]' && schemes.edgegap_create_app === '[{"type":"oauth2","scopes":["apps:read","apps:write","deployments:read","locations:read","registry:read"]}]', `${schemes.edgegap_generate_dockerfile} ${schemes.edgegap_create_app}`);
   const dockerfile = await w.post('tools/call', { name: 'edgegap_generate_dockerfile', arguments: { engine: 'godot', server_binary: 'server.x86_64' } });
   check('a no-account tool works signed out', dockerfile.status === 200 && dockerfile.json?.result && !dockerfile.json.result.isError, toolText(dockerfile).slice(0, 200));
+
+  console.log('\nsupport agent tools');
+  const askOut = await w.post('tools/call', { name: 'edgegap_ask_support', arguments: { question: 'What is a fleet?' } });
+  check('edgegap_ask_support signed out: answered, no token sent', askOut.status === 200 && !askOut.json?.result?.isError && /answer for org none/.test(toolText(askOut)), `${askOut.status} ${toolText(askOut).slice(0, 200)}`);
+  const askIn = await w.post('tools/call', { name: 'edgegap_ask_support', arguments: { question: 'Why Seeking?' } }, bearer(tokenA));
+  check('edgegap_ask_support signed in: the token\'s organization', askIn.status === 200 && toolText(askIn).includes(`answer for org ${ORG_A}`), toolText(askIn).slice(0, 200));
+  const searchIn = await w.post('tools/call', { name: 'edgegap_search_docs', arguments: { query: 'wss', limit: 3 } }, bearer(tokenB));
+  check('edgegap_search_docs: the passages', searchIn.status === 200 && searchIn.json?.result?.structuredContent?.results?.[0]?.url === 'https://docs.edgegap.com/docs/ports#tls', toolText(searchIn).slice(0, 200));
+  const sentOut = supportCalls[0];
+  const sentA = supportCalls.find((c) => c.url === '/a2a' && c.headers['x-edgegap-user-token'] === tokenA);
+  const sentB = supportCalls.find((c) => c.url === '/docs/search');
+  check('  the agent got the service key, and the access token of each signed-in call as received', supportCalls.length === 3 && supportCalls.every((c) => c.headers.authorization === `Bearer ${SUPPORT_KEY}`) && !!sentA && sentB?.headers['x-edgegap-user-token'] === tokenB && !('x-edgegap-user-token' in sentOut.headers), JSON.stringify(supportCalls.map((c) => [c.url, 'x-edgegap-user-token' in c.headers])));
+  check('  no header names the organization or the user, and the token is never in a body', !supportCalls.some((c) => 'x-edgegap-org' in c.headers || 'x-edgegap-user' in c.headers || c.raw.includes(tokenA) || c.raw.includes(tokenB)));
+  check('  no result shows the service key or a token', ![askOut, askIn, searchIn].some((r) => [SUPPORT_KEY, tokenA, tokenB].some((v) => JSON.stringify(r.json).includes(v))));
+  const follow = await w.post('tools/call', { name: 'edgegap_ask_support', arguments: { question: 'And then?', context_id: askIn.json?.result?.structuredContent?.context_id } }, bearer(tokenA));
+  check('  the context_id is the agent\'s own and goes back as issued', askIn.json?.result?.structuredContent?.context_id === 'ctx-worker' && follow.status === 200 && JSON.parse(supportCalls.at(-1).raw).params.message.contextId === 'ctx-worker', toolText(follow).slice(0, 200));
+  const ticketOut = await w.post('tools/call', { name: 'edgegap_open_ticket', arguments: { request: 'Please have someone look at this.' } });
+  check('edgegap_open_ticket signed out: 401 with a sign-in challenge, nothing sent', ticketOut.status === 401 && /Bearer/.test(ticketOut.headers.get('www-authenticate') ?? '') && supportCalls.length === 4, `${ticketOut.status} ${supportCalls.length}`);
+  const ticketIn = await w.post('tools/call', { name: 'edgegap_open_ticket', arguments: { request: 'Please have someone look at this.', context_id: 'ctx-worker' } }, bearer(tokenA));
+  const ticketCall = JSON.parse(supportCalls.at(-1).raw).params.message;
+  check('edgegap_open_ticket signed in: the token, openTicket and the conversation', ticketIn.status === 200 && !ticketIn.json?.result?.isError && toolText(ticketIn).includes(`answer for org ${ORG_A}, ticket requested`) && supportCalls.length === 5 && supportCalls.at(-1).headers['x-edgegap-user-token'] === tokenA && ticketCall.metadata?.openTicket === true && ticketCall.contextId === 'ctx-worker', `${ticketIn.status} ${toolText(ticketIn).slice(0, 200)}`);
 
   console.log('\n401 and 403 shapes');
   const signedOut = await w.post('tools/call', { name: 'edgegap_list_apps', arguments: {} });
@@ -195,7 +248,7 @@ try {
     w.post(method, { ...params, _meta: envelope }, { 'MCP-Protocol-Version': MODERN, 'Mcp-Method': method, ...(name ? { 'Mcp-Name': name } : {}), ...headers });
   const modernList = await modern('tools/list', {});
   const modernNames = (modernList.json?.result?.tools ?? []).map((t) => t.name);
-  check('tools/list signed out: 200, the same 40 tools', modernList.status === 200 && modernNames.length === 40 && !modernNames.some((n) => n.includes('relay')), `${modernList.status} ${JSON.stringify(modernList.json).slice(0, 300)}`);
+  check('tools/list signed out: 200, the same 68 tools', modernList.status === 200 && modernNames.length === 68 && !modernNames.some((n) => n.includes('relay')), `${modernList.status} ${JSON.stringify(modernList.json).slice(0, 300)}`);
   check('  tools/list results are cached privately, if at all', modernList.json?.result?.cacheScope === 'private', JSON.stringify(modernList.json?.result && Object.fromEntries(Object.entries(modernList.json.result).filter(([k]) => k !== 'tools'))));
   const modernSignedOut = await modern('tools/call', { name: 'edgegap_list_apps', arguments: {} }, 'edgegap_list_apps');
   check('an account tool signed out: 401 missing_token with the sign-in scopes', modernSignedOut.status === 401 && modernSignedOut.json?.error === 'missing_token' && modernSignedOut.headers.get('www-authenticate') === `Bearer scope="apps:read deployments:read locations:read registry:read", resource_metadata="${METADATA_URL}"`, modernSignedOut.headers.get('www-authenticate'));
@@ -222,7 +275,7 @@ try {
   check('distinct_id is org_ + HMAC of the org claim, user_id user_ + HMAC of sub', calls.length >= 30 && ofOrg(ORG_A, USER_A).length + ofOrg(ORG_B, USER_B).length === calls.length, `${calls.length} calls`);
   check('org_id_hash equals the distinct_id; TELEMETRY_INTERNAL_IDS matches the org hash', ofOrg(ORG_A, USER_A).every((e) => e.properties.org_id_hash === e.distinct_id && e.properties.is_internal === true) && ofOrg(ORG_B, USER_B).every((e) => e.properties.is_internal === false));
   const everything = raws.join('\n');
-  check('raw org ids, user ids and tokens are never sent', ![ORG_A, ORG_B, USER_A, USER_B, tokenA, tokenB].some((v) => everything.includes(v)));
+  check('raw org ids, user ids and tokens are never sent', ![ORG_A, ORG_B, USER_A, USER_B, tokenA, tokenB, SUPPORT_KEY, 'Why Seeking?'].some((v) => everything.includes(v)));
 } finally {
   w.stop();
 }

@@ -2,11 +2,81 @@
 
 Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `mcp.edgegap.com`. Dates are npm publish dates. Versions merged but never published (0.5.8, 0.6.0, 0.8.0) shipped as part of the next release. Older entries are summarised from the commit history.
 
+## 0.25.1
+
+- Server instructions: the golden path says the Edgegap Unity plugin does steps 1-3 (build, Dockerfile, push) for Unity projects, as `edgegap-unity` already does, so an agent that skips the skill no longer hand-writes a Unity Dockerfile.
+- `edgegap_generate_dockerfile` for Unreal now runs the packaged server binary directly (`<Project>/Binaries/Linux/<Module>Server` from `Packaged/LinuxServer`) with the project name, `-log`, `-port`, `-stdout` and `-FullStdOutLogOutput`, matching the `edgegap-unreal` skill and the Unreal SDK's build panel. Flags already in `launch_args` are not repeated. A `.sh` executable still gets the CRLF fix, with a note that a script that doesn't `exec` swallows the SIGTERM Edgegap sends on stop. `executable` takes a relative path inside `build_path`; `..` and absolute paths are refused.
+- The validator's CRLF hint no longer names `StartServer.sh`.
+- Covered by `test/newtools.mjs` (Unreal defaults, no duplicated launch args, `.sh` warning, path escape refused) and the tool snapshot.
+
+## 0.25.0
+
+Skills pack 0.51.0: four skills now live inside the skill that covers them (33 skills become 29), with nothing removed.
+
+- `edgegap-server-design` and `edgegap-local-testing` are guides in `edgegap-containerize`, `edgegap-fusion-simplefps` in `edgegap-fusion`, `edgegap-eos-voice` in `edgegap-unreal` (`guides/<name>/GUIDE.md`).
+- The old names keep working: `edgegap_get_skill` with an old name, and `edgegap-skill://<old name>/...` URIs, serve the guide and its files from the new skill, with a note naming the skill to load next time.
+- A guide served by `edgegap_get_skill` lists its own files, relative to its folder.
+- `edgegap_update_skills` reports hand-copied folders of a merged skill (and merged names in `installed_versions`) as `retired_skills`, with what holds them now: updating cannot fix them, so the developer deletes the folder and installs the new skill.
+- Server instructions: Simple FPS routes to `edgegap-fusion` and EOS voice chat to `edgegap-unreal`. One prompt per skill, so the four old prompts are gone.
+
+## 0.24.0
+
+Matchmakers and server browsers, on the local and hosted servers.
+
+- 26 new tools, 13 per service: `edgegap_list_matchmakers`, `edgegap_get_matchmaker`, `edgegap_list_matchmaker_templates`, `edgegap_list_matchmaker_locations`, `edgegap_get_matchmaker_openapi`, `edgegap_create_matchmaker`, `edgegap_update_matchmaker`, `edgegap_start_matchmaker`, `edgegap_stop_matchmaker`, `edgegap_restart_matchmaker`, `edgegap_delete_matchmaker`, `edgegap_regenerate_matchmaker_tokens` and `edgegap_get_matchmaker_access`, and the same with `server_browser` for server browsers.
+- On these tools, `dry_run: true` has Edgegap check the call: it runs the same validation as the real write, changes nothing, and returns the request with what it would do (`transition`) and any `warnings`. Stop, restart, delete and token replacement need `confirm: true`; without it they return that check as a preview.
+- Signed in, they need the new `matchmaker:read`/`matchmaker:write` and `server_browser:read`/`server_browser:write` scopes; the URL and tokens need the write scope. With `EDGEGAP_READ_ONLY=1`, the writes and the access tools are hidden.
+- With `EDGEGAP_APP_ALLOWLIST` set, matchmaker create, update and restart refuse a configuration whose profiles deploy an application outside the list, before anything is sent.
+- `edgegap_build_matchmaker_config` is removed. Start from `edgegap_list_matchmaker_templates`, then `edgegap_create_matchmaker` with `dry_run: true`.
+- Validation errors list every refused field (up to 3000 characters, was 600).
+- The instructions point to the templates tools instead of the removed builder.
+
+## 0.23.0
+
+Hosted server (`mcp.edgegap.com`) only, following the support agent's new contract of 2026-12-02.
+
+- The support tools now tell the support agent who is asking with the developer's own access token, sent in `X-Edgegap-User-Token` beside the service key and verified by the support agent against `auth.edgegap.com`. `X-Edgegap-Org` and `X-Edgegap-User` are no longer sent (the support agent ignores them, so since its 2026-12-02 deploy a signed-in question was answered as signed out). Signed out, no token is sent. The token is never in a request body, a log or a result.
+- New tool `edgegap_open_ticket`: asks Edgegap support to open a ticket for its staff, or to add to the ticket of a conversation that has one (`request`, optional `context_id`, `contact_email` and `dry_run`). It needs a sign-in. `edgegap_ask_support` never opens a ticket.
+- `edgegap_ask_support` conversations have memory: with a `context_id`, support has the earlier exchange (its last 12 turns), so a follow-up only needs what is new, and after a "clarify" the next call is read as the answer to its questions. The description and next steps say so, replacing 0.22.1's "restate the question".
+- The `context_id` is now the support agent's own id, with no seal from this server: the support agent decides whose conversation it is. A conversation started signed out can be continued after signing in, and from then on belongs to that person and organization.
+- A `context_id` the support agent does not have for the caller (error `-32050`) reads as "start over without context_id", saying when it expired after 30 idle days. A `context_id` returned before 2026-12-02 gets that answer.
+- A "clarify" result has `missing`: what support needs, each with the tool that usually has it (`edgegap_list_deployments`, `edgegap_get_deployment`, `edgegap_get_deployment_logs`, `edgegap_get_app_version`, `edgegap_list_locations`) or "the developer".
+- Signed in, a 401 from the support agent now reads as "sign in again" and a 403 as a sign-in with no organization, instead of a problem on Edgegap's side.
+- No change to the local server's tools or instructions.
+
+## 0.22.1
+
+- `edgegap_ask_support`: the description and the "clarify" next step no longer say a follow-up with a `context_id` only needs what is new. A follow-up restates the question and quotes the part of the earlier answer it is about; the `context_id` ties the calls to one conversation.
+- No change to the local server's tools or instructions.
+
+## 0.22.0
+
+- `edgegap_ask_support` keeps a conversation going: its result has a `context_id`, and passing it back as the new optional `context_id` parameter continues that conversation with the support agent (the A2A `contextId`), so a follow-up or the answer to a "clarify" only needs what is new. Without it a call starts a new conversation, as before.
+- A `context_id` only works for the organization it was returned to (or signed out, for a conversation started signed out): it carries a seal this server checks before anything is sent, and one from elsewhere is refused with a message saying to start again without it.
+- No change to the local server's tools or instructions.
+
+## 0.21.0
+
+- New on the hosted server (`mcp.edgegap.com`): `edgegap_search_docs` searches the Edgegap documentation and returns the matching passages with links to their sections, and `edgegap_ask_support` asks Edgegap's support agent a question (A2A `message/send`) and returns its answer with its sources. Both work signed out; signed in, the support agent also draws on what it knows about the organization. The server calls the support agent with its own service key and the organization and user of the verified token; the developer's access token is never sent there. Registered only when the Worker has the `SUPPORT_AGENT_KEY` secret. The local server and the Docker image do not have them.
+- The hosted server publishes its [MCP Server Card](https://github.com/modelcontextprotocol/ext-server-card) at `/mcp/server-card`, the same card at `/.well-known/mcp.json` and `/.well-known/mcp/server-card.json`, and an AI Catalog pointing at it at `/.well-known/ai-catalog.json`, so clients and scanners can find how to connect before connecting.
+- `/.well-known/agent-card.json` on the hosted server redirects (302) to the support agent's A2A agent card.
+- Dependencies: `cross-spawn` 7.1.2, `hono` 4.13.23 and `@hono/node-server` 2.1.11 (transitive, through the MCP SDK), for the advisories `npm audit` reported on 2026-12-01.
+- No change to the local server's tools or instructions.
+
+## 0.20.12
+
+- Skills pack 0.50.1 (llm-agent-skills ed41ad7, edgegap/llm-agent-skills#89): `edgegap-grok` 0.1.1 records the verified matchmaker run for Crown Keeper (end-to-end test PASS, two browser tabs with Find match on one deployment) and how to add a profile to a shared matchmaker.
+- No tool or instruction changes.
+
+## 0.20.11
+
+- Skills pack 0.50.0 (llm-agent-skills fd6b7b9, edgegap/llm-agent-skills#88): new skill `edgegap-grok` for browser games written by Grok on grok.com (one HTML file that plays in Grok's Preview pane) made online multiplayer, one server per match, verified on Edgegap with [netcode-sample-grok-crown-keeper](https://github.com/edgegap/netcode-sample-grok-crown-keeper). Routing updated in `edgegap`, `edgegap-chat-canvas`, `edgegap-vibe-coded` and `edgegap-samples`.
+- Server instructions route "Grok game" to `edgegap-grok` (test/skills.mjs checks it).
+
 ## 0.20.10
 
-- Server instructions: the golden path says the Edgegap Unity plugin does steps 1-3 (build, Dockerfile, push) for Unity projects, as `edgegap-unity` already does, so an agent that skips the skill no longer hand-writes a Unity Dockerfile. The matchmaker-config line is shorter to stay under 4096 characters.
-- `edgegap_generate_dockerfile` for Unreal now runs the packaged server binary directly (`<Project>/Binaries/Linux/<Module>Server` from `Packaged/LinuxServer`) with the project name, `-log`, `-port`, `-stdout` and `-FullStdOutLogOutput`, matching the `edgegap-unreal` skill and the Unreal SDK's build panel. The old default, `StartServer.sh`, came from the previous Unreal plugin; a `.sh` start script that does not `exec` swallows the SIGTERM Edgegap sends on stop. `executable` accepts a relative path inside `build_path`.
-- Covered by `test/newtools.mjs` (Unreal defaults, no duplicated launch args, `.sh` warning, path escape refused) and the tool snapshot.
+- Skills pack 0.49.0 (llm-agent-skills 2fd489c, edgegap/llm-agent-skills#87): fixes from the 2026-11-27 end-to-end review of every public Edgegap sample (#78-#86): FishNet SDK 3.5.6 + plugin 3.2.2, NGO and PurrNet pinned versions, Nakama Godot direct-test join, `@edgegap/sdk` 1.2.0 in the browser templates, PlayFab MPS sample on main, new Fusion references for Tanknarok (Fusion 1) and Asteroids Simple (Fusion 2).
+- No tool or instruction changes.
 
 ## 0.20.9
 

@@ -58,6 +58,16 @@
   // or with `npm run telemetry:id`. Set here, not in the dashboard: a deploy
   // overwrites dashboard vars with this file.
   //
+  // Edgegap's support agent (src/support.ts). SUPPORT_AGENT_URL is its public
+  // origin: /.well-known/agent-card.json redirects to its A2A agent card.
+  // SUPPORT_AGENT_KEY is the service key it admits this server with (its
+  // A2A_SERVICE_KEY); with both set, edgegap_search_docs, edgegap_ask_support
+  // and edgegap_open_ticket are registered, and without the key they are not.
+  //   npx wrangler secret put SUPPORT_AGENT_KEY --config worker/wrangler.jsonc
+  // The key is this server's own credential to the support agent, never a
+  // customer's. Signed in, the developer's access token goes beside it in
+  // X-Edgegap-User-Token, for the agent to verify who is asking.
+  //
   // OAuth mode (OAUTH_MODE "1", see the OAuth environments below), on both
   // custom domains: MCP_RESOURCE_URL lists one URL per domain, and each request
   // gets the one on its own host, so each domain advertises itself and accepts
@@ -72,6 +82,7 @@
     "ALLOWED_ORIGINS": "",
     "EDGEGAP_MAX_DURATION_MINUTES": "60",
     "POSTHOG_HOST": "https://us.i.posthog.com",
+    "SUPPORT_AGENT_URL": "https://support-ai.edgegap.dev",
     // Mathieu's token (ends …35ac), added 2026-10-26.
     "TELEMETRY_INTERNAL_IDS": "org_14ded028b92a2f9b25d662d8813b46b5"
   },

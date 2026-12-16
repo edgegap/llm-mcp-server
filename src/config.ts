@@ -44,6 +44,9 @@ export function authScheme(config: Pick<Config, 'credential'>): 'token' | 'Beare
 /** Edgegap's production API. A base URL naming this host must be exactly it. */
 export const DEFAULT_API_HOST = 'api.edgegap.com';
 
+/** Edgegap's dashboard. */
+export const DASHBOARD_URL = 'https://app.edgegap.com';
+
 /**
  * Validates EDGEGAP_BASE_URL and returns it without a trailing slash.
  *
