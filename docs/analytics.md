@@ -71,7 +71,8 @@ There are no OAuth events (`mcp_auth_started`/`completed`/`failed`): the hosted 
 | `edgegap_wait_for_deployment` | `outcome` (`ready`, `error`, `timeout`), `final_status`, `timeout_ms_configured`, `poll_count`, `request_id_hash` |
 | `edgegap_validate_server_config` | `validation_result` (`pass`, `fail`), `issue_count`, `error_count`, `warning_count`, `engine`, `checked_dockerfile` |
 | `edgegap_deploy`, `edgegap_stop_deployment` | `request_id_hash` (`req_` + 16 hex, a salted hash, so a deploy can be paired with its stop); deploy: `resources_override`; stop: `stop_result` (`stopped`, `already_stopped`, `not_running`) |
-| `edgegap_get_registry_credentials` | `registry_status` (`credentials_returned`, `manual_steps_required`) |
+| `edgegap_get_registry_credentials` | `registry_status` (`credentials_returned`; `manual_steps_required` before 0.26.0) |
+| `edgegap_create_registry` | `registry_status` (`created`, `already_exists`) |
 | `edgegap_create_app_version` | `registry_login_set` |
 | List tools | `item_count`; `result_state` (`empty`, `not_configured`, `not_found`, `not_ready`, `expired`) when the result was an empty state; `only_agent_deployments` on `edgegap_list_deployments` |
 | `edgegap_context` | `token_state` (`present (not checked)`, `accepted`, `rejected`, `absent`, `foreign`, `not_provided`) |
@@ -108,7 +109,7 @@ One event per golden-path step a call reached, with `milestone`, `tool_name`, `o
 
 | Event | Fired by |
 | --- | --- |
-| `mcp_milestone_registry_credentials_ok` | `edgegap_get_registry_credentials` returned credentials (quick-start tokens only; regular tokens get `registry_status: manual_steps_required` on the tool call instead) |
+| `mcp_milestone_registry_credentials_ok` | `edgegap_get_registry_credentials` returned credentials (before 0.26.0, quick-start tokens only) |
 | `mcp_milestone_image_pushed` | `edgegap_list_registry_tags` returned at least one tag |
 | `mcp_milestone_app_created` | `edgegap_create_app` succeeded, or `edgegap_list_apps` found at least one application |
 | `mcp_milestone_app_version_created` | `edgegap_create_app_version` succeeded |

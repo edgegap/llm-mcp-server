@@ -185,10 +185,11 @@ const TOOL_SCOPES: Record<string, ToolRule> = {
   // Reads both versions' settings and their running deployments.
   edgegap_compare_versions: ['apps:read', 'deployments:read'],
 
-  // Registry push credentials outlive the grant, so the API hands none to an
-  // OAuth token: in OAuth mode the tool answers the dashboard steps itself,
-  // with no API call.
-  edgegap_get_registry_credentials: null,
+  edgegap_get_registry: ['registry:read'],
+  edgegap_create_registry: ['registry:write'],
+  edgegap_get_registry_credentials: ['registry:write'],
+  edgegap_list_registry_credentials: ['registry:read'],
+  edgegap_delete_registry_credentials: ['registry:write'],
   edgegap_list_registry_tags: ['registry:read'],
   edgegap_delete_registry_tag: ['registry:write'],
 

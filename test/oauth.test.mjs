@@ -360,6 +360,34 @@ test('gate: a token with the scopes is served as its principal; without them, a 
   assert.equal(logs.action, 'serve', 'container logs are in deployments:read');
 });
 
+test('gate: registry push credentials need registry:write; signed out a 401 asks for it, a read-only grant steps up', async () => {
+  const { cache } = freshJwks();
+  const signedOut = await gate(request(call('edgegap_get_registry_credentials', { image_name: 'srv' })), settings, cache);
+  assert.equal(signedOut.status, 401);
+  assert.equal(signedOut.body.error, 'missing_token');
+  assert.match(signedOut.challenge, /scope="apps:read deployments:read locations:read registry:read registry:write"/);
+
+  const member = await accessToken(KEY, claims());
+  for (const tool of ['edgegap_get_registry_credentials', 'edgegap_create_registry', 'edgegap_delete_registry_credentials']) {
+    const decision = await gate(request(call(tool, { id: '3f9a1c2b4d5e6f70' }), `Bearer ${member}`), settings, cache);
+    assert.equal(decision.status, 403, tool);
+    assert.equal(decision.body.error, 'insufficient_scope', tool);
+    assert.match(decision.challenge, /registry:write/, tool);
+  }
+  for (const tool of ['edgegap_get_registry', 'edgegap_list_registry_credentials']) {
+    assert.equal((await gate(request(call(tool), `Bearer ${member}`), settings, cache)).action, 'serve', tool);
+  }
+
+  // A grant from before registry:write covered the credentials routes names an older version of it.
+  const older = await accessToken(KEY, claims({ scope: `${MEMBER_SCOPE} registry:write@1` }));
+  const stepUp = await gate(request(call('edgegap_get_registry_credentials'), `Bearer ${older}`), settings, cache);
+  assert.equal(stepUp.status, 403);
+  assert.equal(stepUp.body.error, 'insufficient_scope');
+
+  const writer = await accessToken(KEY, claims({ scope: `${MEMBER_SCOPE} registry:write` }));
+  assert.equal((await gate(request(call('edgegap_get_registry_credentials'), `Bearer ${writer}`), settings, cache)).action, 'serve');
+});
+
 test('gate: a batch needs the union of its calls', async () => {
   assert.deepEqual(neededScopes([call('edgegap_list_apps'), call('edgegap_list_endpoint_storage'), call('edgegap_get_skill')]), ['apps:read', 'storage:read']);
   assert.equal(neededScopes([call('edgegap_get_skill'), { jsonrpc: '2.0', method: 'tools/list' }]), undefined);
@@ -411,7 +439,9 @@ test('tool table: per-tool scopes, write tools without their read, the no-accoun
     edgegap_deploy: ['deployments:write', 'apps:read'], edgegap_get_deployment: ['deployments:read'],
     edgegap_wait_for_deployment: ['deployments:read'], edgegap_list_deployments: ['deployments:read'],
     edgegap_stop_deployment: ['deployments:write'], edgegap_get_deployment_logs: ['deployments:read'],
-    edgegap_list_registry_tags: ['registry:read'],
+    edgegap_list_registry_tags: ['registry:read'], edgegap_get_registry: ['registry:read'],
+    edgegap_list_registry_credentials: ['registry:read'], edgegap_create_registry: ['registry:write'],
+    edgegap_get_registry_credentials: ['registry:write'], edgegap_delete_registry_credentials: ['registry:write'],
     edgegap_update_app: ['apps:write'], edgegap_update_app_version: ['apps:write'],
     edgegap_delete_app: ['apps:write', 'deployments:read'], edgegap_delete_app_version: ['apps:write', 'deployments:read'],
     edgegap_list_locations: ['locations:read'], edgegap_list_ping_beacons: ['locations:read'],
@@ -425,7 +455,7 @@ test('tool table: per-tool scopes, write tools without their read, the no-accoun
     edgegap_compare_versions: ['apps:read', 'deployments:read'],
   };
   for (const [tool, scopes] of Object.entries(expect)) assert.deepEqual(toolNeed(tool), { kind: 'scopes', scopes }, tool);
-  for (const tool of ['edgegap_context', 'edgegap_list_skills', 'edgegap_get_skill', 'edgegap_update_skills', 'edgegap_generate_dockerfile', 'edgegap_validate_server_config', 'edgegap_get_registry_credentials']) {
+  for (const tool of ['edgegap_context', 'edgegap_list_skills', 'edgegap_get_skill', 'edgegap_update_skills', 'edgegap_generate_dockerfile', 'edgegap_validate_server_config']) {
     assert.deepEqual(toolNeed(tool), { kind: 'none' }, tool);
   }
   // A private fleet deployment needs the same scopes as a cloud one: the route takes deployment.create.
@@ -513,16 +543,35 @@ test('OAuth mode instructions and edgegap_context say relays are not available t
   }
 });
 
-test('OAuth mode: edgegap_get_registry_credentials answers the dashboard push steps itself, signed out, with no API call', async () => {
-  const s = await oauthServer(undefined);
+test('OAuth mode: edgegap_get_registry_credentials issues short-lived credentials with the access token', async () => {
+  const token = await accessToken(KEY, claims({ scope: `${MEMBER_SCOPE} registry:write` }));
+  const issued = {
+    id: '3f9a1c2b4d5e6f70', username: 'user-3f9a1c2b4d5e6f70', secret: 'reg-secret', project: 'my-studio',
+    registry_host: 'registry.edgegap.com', expires_at: '2026-12-16T14:30:00+00:00', label: 'test',
+  };
+  const s = await oauthServer(token, { status: 201, body: issued });
   try {
-    const result = await s.client.callTool({ name: 'edgegap_get_registry_credentials', arguments: { image_name: 'my-server', tag: 'build-7' } });
+    const result = await s.client.callTool({ name: 'edgegap_get_registry_credentials', arguments: { image_name: 'my-server', tag: 'build-7', label: 'test' } });
     assert.ok(!result.isError, text(result));
-    assert.equal(result.structuredContent.status, 'manual_steps_required');
-    assert.match(text(result), /Edgegap sign-in does not hand out container registry credentials/);
-    assert.match(text(result), /Container Registry page/);
-    assert.match(text(result), /docker push registry\.edgegap\.com\/<project>\/my-server:build-7/);
-    assert.deepEqual(s.calls, []);
+    assert.equal(result.structuredContent.credentials_id, '3f9a1c2b4d5e6f70');
+    assert.equal(result.structuredContent.image_ref, 'registry.edgegap.com/my-studio/my-server:build-7');
+    assert.match(result.structuredContent.next_step, /edgegap_delete_registry_credentials/);
+    assert.deepEqual(s.calls.map((c) => [c.method, c.url, c.auth]), [['POST', '/v3/container-registry/short-lived-credentials', `Bearer ${token}`]]);
+  } finally {
+    await s.close();
+  }
+});
+
+test('OAuth mode: the registry tools explain an API insufficient_scope by the connection, not as a missing registry', async () => {
+  const token = await accessToken(KEY, claims({ scope: `${MEMBER_SCOPE} registry:write` }));
+  const s = await oauthServer(token, { status: 403, body: { code: 'insufficient_scope', message: 'Refused.' } });
+  try {
+    for (const [name, args] of [['edgegap_get_registry_credentials', {}], ['edgegap_list_registry_credentials', {}], ['edgegap_get_registry', {}]]) {
+      const result = await s.client.callTool({ name, arguments: args });
+      assert.ok(result.isError, name);
+      assert.match(text(result), /role in the organization or the access approved for this connection/, name);
+      assert.doesNotMatch(text(result), /no Edgegap container registry/, name);
+    }
   } finally {
     await s.close();
   }
@@ -582,7 +631,11 @@ test('OAuth mode: every listed tool declares its securitySchemes in _meta, askin
     const byName = Object.fromEntries(tools.map((t) => [t.name, t._meta?.securitySchemes]));
     for (const [name, schemes] of Object.entries(byName)) assert.ok(Array.isArray(schemes) && schemes.length > 0, name);
     assert.deepEqual(byName.edgegap_generate_dockerfile, [{ type: 'noauth' }]);
-    assert.deepEqual(byName.edgegap_get_registry_credentials, [{ type: 'noauth' }]);
+    assert.deepEqual(byName.edgegap_get_registry_credentials, [{ type: 'oauth2', scopes: ['apps:read', 'deployments:read', 'locations:read', 'registry:read', 'registry:write'] }]);
+    assert.deepEqual(byName.edgegap_create_registry, [{ type: 'oauth2', scopes: ['apps:read', 'deployments:read', 'locations:read', 'registry:read', 'registry:write'] }]);
+    assert.deepEqual(byName.edgegap_delete_registry_credentials, [{ type: 'oauth2', scopes: ['apps:read', 'deployments:read', 'locations:read', 'registry:read', 'registry:write'] }]);
+    assert.deepEqual(byName.edgegap_get_registry, [{ type: 'oauth2', scopes: ['apps:read', 'deployments:read', 'locations:read', 'registry:read'] }]);
+    assert.deepEqual(byName.edgegap_list_registry_credentials, [{ type: 'oauth2', scopes: ['apps:read', 'deployments:read', 'locations:read', 'registry:read'] }]);
     assert.deepEqual(byName.edgegap_list_apps, [{ type: 'oauth2', scopes: ['apps:read', 'deployments:read', 'locations:read', 'registry:read'] }]);
     assert.deepEqual(byName.edgegap_create_app, [{ type: 'oauth2', scopes: ['apps:read', 'apps:write', 'deployments:read', 'locations:read', 'registry:read'] }]);
     // Works signed out; checking the token needs the account.
@@ -653,13 +706,14 @@ test('OAuth mode: edgegap_list_registry_tags explains a refused scope by its cod
   }
 });
 
-test('OAuth mode signed out: edgegap_context lists the registry push steps among what works without an account', async () => {
+test('OAuth mode signed out: edgegap_context does not list the registry tools among what works without an account', async () => {
   const s = await oauthServer(undefined);
   try {
     const context = await s.client.callTool({ name: 'edgegap_context', arguments: {} });
     const { works_without_token: top, token_status: status } = context.structuredContent;
-    assert.ok(top.some((t) => t.startsWith('edgegap_get_registry_credentials')), JSON.stringify(top));
-    assert.ok(status.works_without_token.some((t) => t.startsWith('edgegap_get_registry_credentials')));
+    assert.ok(top.includes('edgegap_generate_dockerfile'), JSON.stringify(top));
+    assert.ok(!top.some((t) => t.includes('registry')), JSON.stringify(top));
+    assert.ok(!status.works_without_token.some((t) => t.includes('registry')));
   } finally {
     await s.close();
   }

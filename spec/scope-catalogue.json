@@ -96,14 +96,22 @@
       "current_version": 1,
       "versions": {
         "1": [
+          "registry.credentials.list",
+          "registry.get",
           "registry.tag.list"
         ]
       }
     },
     "registry:write": {
-      "current_version": 1,
+      "current_version": 2,
       "versions": {
         "1": [
+          "registry.tag.delete"
+        ],
+        "2": [
+          "registry.create",
+          "registry.credentials",
+          "registry.credentials.delete",
           "registry.tag.delete"
         ]
       }
@@ -324,6 +332,31 @@
       "method": "POST",
       "path": "/v2/private-fleets/deployments",
       "permission": "deployment.create"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/container-registry",
+      "permission": "registry.get"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/container-registry",
+      "permission": "registry.create"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/container-registry/short-lived-credentials",
+      "permission": "registry.credentials.list"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/container-registry/short-lived-credentials",
+      "permission": "registry.credentials"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v3/container-registry/short-lived-credentials/{id}",
+      "permission": "registry.credentials.delete"
     },
     {
       "method": "GET",

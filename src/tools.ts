@@ -956,9 +956,8 @@ function encryptedPlaceholder(
       'That is the placeholder the Edgegap API returns instead of a stored secret, not the secret ' +
       'itself; saved, it replaces the real value and image pulls fail with "Unable to login". ' +
       'Copy only non-secret settings (image, resources, ports, non-secret env vars) from an ' +
-      'existing version. The registry login comes from the dashboard\'s Container Registry page ' +
-      `(${DASHBOARD_URL}) for registry.edgegap.com, or from the developer for any other registry; ` +
-      `secret env values come from the developer. ${keepHint}`
+      'existing version. Images on registry.edgegap.com need no registry login (leave it out); for any ' +
+      `other registry it comes from the developer, as do secret env values. ${keepHint}`
   );
 }
 
@@ -1312,7 +1311,7 @@ export function registerTools(
         },
         pricing: PRICING_NOTES,
         user_agent: `edgegap-mcp/${VERSION} (<MCP client name>)`,
-        works_without_token: oauth ? OAUTH_TOKENLESS_TOOLS : TOKENLESS_TOOLS,
+        works_without_token: TOKENLESS_TOOLS,
       }), { props: { token_state: String(tokenStatus.state) } });
     }
   );
@@ -1468,7 +1467,8 @@ export function registerTools(
         'name to deploy, to check a version is ready before deploying, or to copy the non-secret ' +
         'settings (image, resources, ports) of a working version when creating a new one. The ' +
         'registry login and secret env values are never readable: the API returns "' + ENCRYPTED_PLACEHOLDER + '" ' +
-        'for them, so get them from the dashboard\'s Container Registry page or the developer.',
+        'for them. Images on registry.edgegap.com need no registry login on a new version; for other ' +
+        'registries and secret env values, ask the developer.',
       inputSchema: {
         // Optional so a call without it lists the applications to pick from
         // instead of failing validation (seen live from several organizations).
@@ -1624,7 +1624,8 @@ export function registerTools(
             .describe(
               'Registry username, for private images on other registries (Docker Hub, GHCR, ECR...). ' +
                 'Leave it out for registry.edgegap.com: Edgegap then pulls with the organization\'s own ' +
-                'registry login (registry_profile "Edgegap").'
+                'registry login (registry_profile "Edgegap"). Never the push credentials from ' +
+                'edgegap_get_registry_credentials: they stop working within 24 hours.'
             ),
           registry_token: z.string().optional().describe('Registry password or token.'),
           max_duration_minutes: z
@@ -1826,7 +1827,13 @@ export function registerTools(
           docker_repository: z.string().optional().describe('Registry host, e.g. "registry.edgegap.com".'),
           docker_image: z.string().optional().describe('Image path, e.g. "my-org-abc123/my-game-server".'),
           docker_tag: z.string().optional().describe('New image tag: a build ID, commit SHA or timestamp.'),
-          registry_username: z.string().optional(),
+          registry_username: z
+            .string()
+            .optional()
+            .describe(
+              'Registry username, for private images on other registries. Never the push credentials from ' +
+                'edgegap_get_registry_credentials: they stop working within 24 hours.'
+            ),
           registry_token: z.string().optional().describe('Registry password or token. Never echoed back.'),
           max_duration_minutes: z
             .number()
@@ -3401,26 +3408,113 @@ export function registerTools(
   );
 
   // --------------------------------------------------------------- 12 ----
-  // Mutating-only: it can provision the registry project, and it hands a
-  // secret to the agent. A read-only session has no business receiving one.
+  // The organization's registry and its short-lived push credentials. Issuing
+  // credentials hands a secret to the agent, so that tool, like creating the
+  // registry and deleting credentials, is mutating-only.
+  tool(
+    'edgegap_get_registry',
+    {
+      title: 'Get the Edgegap container registry',
+      description:
+        'Show this organization\'s private Edgegap container registry: the host to log in to and push to, ' +
+        'the project that starts every image name, and its storage quota. An organization without one comes ' +
+        'back as status "not_configured", not as an error; edgegap_create_registry creates it. Pushing does ' +
+        'not need this call: edgegap_get_registry_credentials returns the same host and project with the login.',
+      inputSchema: {},
+      outputSchema: OUTPUT.getRegistry,
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    },
+    async () =>
+      guard(auth, async () => {
+        try {
+          const registry = await client.getContainerRegistry();
+          return ok({
+            status: 'ready',
+            registry_url: registry.registry_host,
+            project: registry.project,
+            quota_gb: Math.round(registry.quota_bytes / 1e7) / 100,
+            next_step:
+              'To push an image, call edgegap_get_registry_credentials for a login and the exact commands.',
+          });
+        } catch (err) {
+          if (!isNoRegistry(err)) throw err;
+          return emptyState(
+            'not_configured',
+            {},
+            'This organization has no Edgegap container registry yet. Create it with edgegap_create_registry, ' +
+              'or push the image to Docker Hub, GHCR or another registry and pass it to edgegap_create_app_version ' +
+              'with its pull login.'
+          );
+        }
+      })
+  );
+
   if (mutating) {
+    tool(
+      'edgegap_create_registry',
+      {
+        title: 'Create the Edgegap container registry',
+        description:
+          'Create this organization\'s private Edgegap container registry, with its project and storage quota, ' +
+          'so images can be pushed to it. Safe to repeat: an organization that already has one gets it back ' +
+          'unchanged (status "already_exists"). Call it when edgegap_get_registry_credentials or ' +
+          'edgegap_get_registry reports that there is no registry, then get push credentials.',
+        inputSchema: { dry_run: dryRunParam },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ dry_run }) =>
+        guard(auth, async () => {
+          if (dry_run) {
+            const dry = client.dryRun();
+            await dry.client.createContainerRegistry();
+            return dryRunResult(dry.requests);
+          }
+          try {
+            const registry = await client.createContainerRegistry();
+            // The API answers 201 when it created the registry and 200 with the
+            // same body when the organization already had one; only the status tells.
+            const created = client.upstream.at(-1) === 201;
+            return withMeta(
+              ok({
+                status: created ? 'created' : 'already_exists',
+                registry_url: registry.registry_host,
+                project: registry.project,
+                quota_gb: Math.round(registry.quota_bytes / 1e7) / 100,
+                next_step: 'Call edgegap_get_registry_credentials for a push login and the exact commands.',
+              }),
+              { props: { registry_status: created ? 'created' : 'already_exists' } }
+            );
+          } catch (err) {
+            if (err instanceof EdgegapApiError && err.status === 409) {
+              return emptyState(
+                'not_ready',
+                {},
+                'Another request is creating this organization\'s registry right now. Wait a few seconds, then ' +
+                  'check it with edgegap_get_registry. Do not call this tool again in a loop.'
+              );
+            }
+            const limited = rateLimited(err, 'the registry can be created 5 times per minute');
+            if (limited) return limited;
+            throw err;
+          }
+        })
+    );
+
     tool(
       'edgegap_get_registry_credentials',
       {
         title: 'Get Edgegap container registry push credentials',
         description:
-          'Get the push login for this organization\'s private Edgegap container registry ' +
-          '(registry.edgegap.com) and the exact docker login, build and push commands for your ' +
-          'image. Use this when the server image is not in a registry yet. Edgegap only hands ' +
-          'these credentials to the quick-start token the Unity/Unreal plugins use; with a ' +
-          'regular API token or Edgegap sign-in this tool cannot fetch them and instead returns the steps to copy ' +
-          'them from the dashboard\'s Container Registry page — ask the developer for them then, ' +
-          'do not retry. When it does return a token, it is registry-scoped (push/pull images in ' +
-          'this project), not the org API token: pass it to docker login via --password-stdin, ' +
-          'never as a command-line argument, and do not write it into files. Call ' +
-          'edgegap_validate_server_config before building. Any other registry Edgegap can pull from ' +
-          '(Docker Hub, GHCR, ECR, GitLab) works too: then skip this tool and pass that registry and its ' +
-          'pull login to edgegap_create_app_version.',
+          'Issue push credentials for this organization\'s private Edgegap container registry, with the exact ' +
+          'docker login, build and push commands for your image. Use this when the server image is not in a ' +
+          'registry yet. Each call issues new credentials that push and pull images in this organization\'s ' +
+          'project only, not the API token; the registry refuses them 24 hours later. Delete them with ' +
+          'edgegap_delete_registry_credentials as soon as the push is confirmed. Pass the token to docker login ' +
+          'via --password-stdin, never as a command-line argument, and do not write it into files. Name the ' +
+          'credentials with label (your session or machine) so they can be told apart in ' +
+          'edgegap_list_registry_credentials. Call edgegap_validate_server_config before building. Any other ' +
+          'registry Edgegap can pull from (Docker Hub, GHCR, ECR, GitLab) works too: then skip this tool and pass ' +
+          'that registry and its pull login to edgegap_create_app_version.',
         inputSchema: {
           image_name: z
             .string()
@@ -3431,43 +3525,70 @@ export function registerTools(
             .string()
             .optional()
             .describe('Unique build tag for the commands, e.g. a build ID. Never "latest".'),
+          label: z
+            .string()
+            .optional()
+            .describe(
+              'Name shown for these credentials in edgegap_list_registry_credentials, so they can be told apart ' +
+                'from a teammate\'s or a CI job\'s: your session or machine, e.g. "ci-runner-3 push". 1 to 64 ' +
+                'printable characters. Default: the MCP client name and the time.'
+            ),
+          dry_run: dryRunParam,
         },
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       },
-      async ({ image_name, tag }) =>
+      async ({ image_name, tag, label, dry_run }) =>
         guard(auth, async () => {
           const tagProblem = tag === undefined ? undefined : badTag(tag);
           if (tagProblem) return fail(`Refused: ${tagProblem}. ${TAG_FIX}`);
+          const labelProblem = label === undefined ? undefined : badCredentialsLabel(label);
+          if (labelProblem) return fail(`Refused: ${labelProblem}. Nothing was sent.`);
+          const name = label ?? defaultCredentialsLabel(mcpClientName(server), new Date());
 
-          // Push credentials outlive a sign-in's grant, so the API hands none to
-          // an OAuth token: the dashboard steps are the answer, with no call.
-          if (config.credential === 'oauth') return manualStepsResult(registryCredentialsUnavailable(image_name, tag, 'oauth'));
-
-          // Both wizard endpoints answer 403 to a regular API token: they belong
-          // to the plugins' quick-start flow. 403 is the token type, not a
-          // missing registry, so it must not trigger provisioning (which only
-          // fails with a second, more confusing 403). Only a 404 — a
-          // quick-start token whose project is not provisioned yet — does.
-          const unavailable = () => manualStepsResult(registryCredentialsUnavailable(image_name, tag, 'api_token'));
-          let creds;
-          try {
-            creds = await client.getRegistryCredentials();
-          } catch (err) {
-            if (!(err instanceof EdgegapApiError)) throw err;
-            if (err.status === 403) return unavailable();
-            if (err.status !== 404) throw err;
-            try {
-              await client.initQuickStart('mcp');
-            } catch (initErr) {
-              if (initErr instanceof EdgegapApiError && initErr.status === 403) return unavailable();
-              throw initErr;
-            }
-            creds = await client.getRegistryCredentials();
+          if (dry_run) {
+            const dry = client.dryRun();
+            await dry.client.issueRegistryCredentials(name);
+            return dryRunResult(dry.requests);
           }
 
-          if (!creds.project || !creds.username || !creds.token) return unavailable();
+          let creds;
+          try {
+            creds = await client.issueRegistryCredentials(name);
+          } catch (err) {
+            if (isNoRegistry(err)) {
+              return fail(
+                'This organization has no Edgegap container registry yet, so no credentials were issued. Create ' +
+                  'it with edgegap_create_registry, then call this again. Or push the image to Docker Hub, GHCR or ' +
+                  'another registry and pass it to edgegap_create_app_version with its pull login.',
+                'NO_REGISTRY'
+              );
+            }
+            if (err instanceof EdgegapApiError && err.status === 409) {
+              return withMeta(
+                fail(
+                  'This organization already holds the maximum of 100 active short-lived registry credentials, so ' +
+                    'no new ones were issued. List them with edgegap_list_registry_credentials, delete the ones you ' +
+                    'issued and no longer need with edgegap_delete_registry_credentials (ask the developer before ' +
+                    'deleting credentials labelled for someone else), then call this again.'
+                ),
+                { code: 'CONFLICT', stage: 'upstream' }
+              );
+            }
+            if (err instanceof EdgegapApiError && err.status === 422) {
+              return withMeta(
+                fail(
+                  `Edgegap refused the label "${name.slice(0, 80)}": it must be 1 to 64 printable characters, with ` +
+                    'no control characters, line breaks, or spaces other than " ". Call again with a shorter, plain label.'
+                ),
+                { code: 'VALIDATION_FAILED', stage: 'upstream' }
+              );
+            }
+            const limited = rateLimited(err, 'credentials can be issued 10 times per minute');
+            if (limited) return limited;
+            throw err;
+          }
 
-          const host = (creds.registry_url || 'registry.edgegap.com').replace(/^https?:\/\//, '').replace(/\/$/, '');
+          const host = creds.registry_host.replace(/^https?:\/\//, '').replace(/\/$/, '');
           const image = image_name ?? '<image-name>';
           const buildTag = tag ?? '<unique-build-tag>';
           const ref = `${host}/${creds.project}/${image}:${buildTag}`;
@@ -3476,7 +3597,10 @@ export function registerTools(
             registry_url: host,
             project: creds.project,
             username: creds.username,
-            token: creds.token,
+            token: creds.secret,
+            credentials_id: creds.id,
+            label: creds.label ?? undefined,
+            expires_at: creds.expires_at,
             image_ref: ref,
             commands: {
               login:
@@ -3493,8 +3617,116 @@ export function registerTools(
               'Export the token as EDGEGAP_REGISTRY_TOKEN in the shell that runs docker login ' +
               '(it never needs to appear in a command line or file), then build and push. ' +
               `Confirm the push with edgegap_list_registry_tags (image_name "${image}", without the project), ` +
-              'then call edgegap_create_app_version with the values in for_create_app_version.',
+              `then delete these credentials with edgegap_delete_registry_credentials (id "${creds.id}"): they ` +
+              'were only for this push. Then call edgegap_create_app_version with the values in ' +
+              'for_create_app_version and no registry login: the version pulls with the organization\'s own.',
           }), { milestones: ['registry_credentials_ok'], props: { registry_status: 'credentials_returned' } });
+        })
+    );
+  }
+
+  tool(
+    'edgegap_list_registry_credentials',
+    {
+      title: 'List short-lived registry credentials',
+      description:
+        'List the short-lived push credentials of this organization\'s Edgegap container registry that have ' +
+        'not expired: id, username, label, and when they were issued and expire. Their secrets are never ' +
+        'listed. Tell them apart by label. Use it to recover the id of credentials you issued, or to clean up ' +
+        'when edgegap_get_registry_credentials reports the limit of 100; delete with ' +
+        'edgegap_delete_registry_credentials.',
+      inputSchema: {},
+      outputSchema: OUTPUT.listRegistryCredentials,
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    },
+    async () =>
+      guard(auth, async () => {
+        let res;
+        try {
+          res = await client.listRegistryCredentials();
+        } catch (err) {
+          if (!isNoRegistry(err)) throw err;
+          return emptyState(
+            'not_configured',
+            { total: 0, credentials: [] },
+            'This organization has no Edgegap container registry, so it has no credentials. Create the registry ' +
+              'with edgegap_create_registry if you need to push.'
+          );
+        }
+        const credentials = (res.data ?? []).map((c) => ({
+          id: c.id,
+          username: c.username,
+          label: c.label ?? undefined,
+          created_at: c.created_at ?? undefined,
+          expires_at: c.expires_at,
+        }));
+        if (credentials.length === 0) {
+          return emptyState(
+            'empty',
+            { total: 0, credentials: [] },
+            'No short-lived credentials are active. edgegap_get_registry_credentials issues new ones for a push.'
+          );
+        }
+        return withMeta(
+          ok({
+            status: 'ok',
+            total: credentials.length,
+            credentials,
+            next_step:
+              'Delete the credentials you issued and no longer need with edgegap_delete_registry_credentials (id). ' +
+              'Ask the developer before deleting credentials labelled for someone else: a teammate or CI job may be ' +
+              'pushing with them. A secret cannot be shown again; issue new credentials to push.',
+          }),
+          { props: { item_count: credentials.length } }
+        );
+      })
+  );
+
+  if (mutating) {
+    tool(
+      'edgegap_delete_registry_credentials',
+      {
+        title: 'Delete short-lived registry credentials',
+        description:
+          'Delete short-lived push credentials of this organization\'s Edgegap container registry, by the id ' +
+          'edgegap_get_registry_credentials returned (credentials_id) or edgegap_list_registry_credentials ' +
+          'lists. The registry refuses them from then on. Call it once the push is confirmed with ' +
+          'edgegap_list_registry_tags. Images already pushed and the versions that use them are not affected. ' +
+          'Credentials that already expired or were deleted come back as status "not_found", not as an error.',
+        inputSchema: {
+          id: z.string().describe('The credentials id: 16 lower-case hex digits, e.g. "3f9a1c2b4d5e6f70".'),
+          dry_run: dryRunParam,
+        },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ id, dry_run }) =>
+        guard(auth, async () => {
+          if (!CREDENTIALS_ID.test(id)) {
+            return fail(
+              `"${id.slice(0, 80)}" is not a credentials id: it is 16 lower-case hex digits, the credentials_id ` +
+                'edgegap_get_registry_credentials returned or the id edgegap_list_registry_credentials lists. Nothing was sent.'
+            );
+          }
+          if (dry_run) {
+            const dry = client.dryRun();
+            await dry.client.deleteRegistryCredentials(id);
+            return dryRunResult(dry.requests);
+          }
+          try {
+            await client.deleteRegistryCredentials(id);
+          } catch (err) {
+            if (!(err instanceof EdgegapApiError && err.status === 404)) throw err;
+            return emptyState(
+              'not_found',
+              { id },
+              'No active credentials have this id: they were already deleted or have expired. Nothing to clean up.'
+            );
+          }
+          return ok({
+            status: 'deleted',
+            id,
+            next_step: 'The registry refuses these credentials from now on. Images already pushed are not affected.',
+          });
         })
     );
   }
@@ -3563,9 +3795,10 @@ export function registerTools(
             return emptyState(
               'not_configured',
               { image_name: name, total: 0, tags: [] },
-              'This token cannot read an Edgegap container registry for this organization (403). Ask the developer ' +
-                'to open the Container Registry page of the dashboard (https://app.edgegap.com), or push the image to ' +
-                'Docker Hub, GHCR or another registry and pass it to edgegap_create_app_version with its pull login.'
+              'This token cannot read an Edgegap container registry for this organization (403). Check whether ' +
+                'the organization has one with edgegap_get_registry (edgegap_create_registry creates it), or push ' +
+                'the image to Docker Hub, GHCR or another registry and pass it to edgegap_create_app_version with ' +
+                'its pull login.'
             );
           }
           throw err;
@@ -5433,26 +5666,64 @@ function registerSkills(
   );
 }
 
+/** A 404 from the container registry endpoints: the organization has no registry. */
+function isNoRegistry(err: unknown): boolean {
+  return err instanceof EdgegapApiError && err.status === 404;
+}
+
 /**
- * What edgegap_get_registry_credentials says when Edgegap will not hand the
- * registry login to this token. Written as the manual path that works today,
- * so the agent asks the developer instead of retrying or guessing.
+ * A 429 from an endpoint with a low per-organization limit, explained with that
+ * limit and the API's Retry-After, so the agent waits once instead of looping.
  */
+function rateLimited(err: unknown, limit: string): ToolResult | undefined {
+  if (!(err instanceof EdgegapApiError) || err.status !== 429) return undefined;
+  const seconds = Math.max(1, Math.ceil((err.retryAfterMs ?? 60_000) / 1000));
+  return withMeta(
+    fail(
+      `Edgegap rate-limited this call: ${limit} for the whole organization. Wait ${seconds} seconds, then call ` +
+        'it once. Do not retry in a loop.'
+    ),
+    { code: 'RATE_LIMITED', stage: 'upstream' }
+  );
+}
+
+/** Short-lived registry credentials ids, as the API issues and lists them. */
+const CREDENTIALS_ID = /^[0-9a-f]{16}$/;
+
+const CREDENTIALS_LABEL_MAX = 64;
+
+/** Unprintable for the API: a Unicode "Other" or "Separator" character, except the ASCII space. */
+function unprintable(ch: string): boolean {
+  return ch !== ' ' && /[\p{C}\p{Z}]/u.test(ch);
+}
+
 /**
- * The registry tool's answer for a regular API token. Not an error: the tool
- * did what it can for that token type, and the steps are the next action.
- * Reported as a failure it counted every regular-token developer as a broken
- * call, and some agents retried it.
+ * Why the API would refuse a credentials label, or undefined: it takes 1 to 64
+ * printable characters, counted as code points.
  */
-function manualStepsResult(steps: string): ToolResult {
-  const nextStep =
-    'Ask the developer for the registry Project, Username and Token from the Container Registry page, or ' +
-    'whether to use Docker Hub, GHCR or another registry instead. Do not call this tool again.';
-  return {
-    content: [{ type: 'text', text: `status: manual_steps_required (no credentials returned)\n\n${steps}\n\nnext_step: ${nextStep}` }],
-    structuredContent: { status: 'manual_steps_required', credentials_returned: false, steps, next_step: nextStep },
-    meta: { props: { registry_status: 'manual_steps_required' } },
-  };
+export function badCredentialsLabel(label: string): string | undefined {
+  const chars = [...label];
+  if (chars.length < 1 || chars.length > CREDENTIALS_LABEL_MAX) {
+    return `label must be 1 to ${CREDENTIALS_LABEL_MAX} characters (it has ${chars.length})`;
+  }
+  if (chars.some(unprintable)) {
+    return 'label must be printable: no control characters, tabs, line breaks, or spaces other than " "';
+  }
+  return undefined;
+}
+
+/** "<client> via MCP, 2026-12-15 16:20 UTC", cut to the API's 64 characters with the time kept. */
+export function defaultCredentialsLabel(clientName: string | undefined, now: Date): string {
+  const suffix = `, ${now.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  const client = [...(clientName ?? '')].filter((ch) => !unprintable(ch)).join('').trim();
+  const who = client ? `${client} via MCP` : 'MCP session';
+  return [...who].slice(0, CREDENTIALS_LABEL_MAX - suffix.length).join('') + suffix;
+}
+
+/** The connected MCP client's name, as it introduced itself. */
+function mcpClientName(server: McpServer): string | undefined {
+  const inner = (server as unknown as { server?: { getClientVersion?: () => { name?: string } | undefined } }).server;
+  return inner?.getClientVersion?.()?.name;
 }
 
 /** A number argument pulled into range, so an agent's limit: 500 is served
@@ -5470,9 +5741,6 @@ const TOKENLESS_TOOLS = [
   'edgegap_generate_dockerfile',
   'edgegap_validate_server_config',
 ];
-
-/** OAuth mode adds the registry tool: sign-in hands out no registry credentials, so it answers the push steps. */
-const OAUTH_TOKENLESS_TOOLS = [...TOKENLESS_TOOLS, 'edgegap_get_registry_credentials (the registry push steps)'];
 
 /**
  * Whether this session can call the Edgegap API, and if not, why and how to
@@ -5535,7 +5803,7 @@ async function describeOAuth(
     return {
       state: 'signed_out',
       note: 'Not signed in. The first tool that needs the Edgegap account makes the MCP client start the sign-in.',
-      works_without_token: OAUTH_TOKENLESS_TOOLS,
+      works_without_token: TOKENLESS_TOOLS,
     };
   }
   if (!check) return { state: 'signed in (not checked)', note: 'Pass check_token: true to confirm Edgegap accepts it.' };
@@ -5640,33 +5908,6 @@ const EDGEGAP_REGISTRY_PROFILE = 'Edgegap';
 /** registry.edgegap.com, or a staging registry such as staging-registry.edgegap.dev. */
 function isEdgegapRegistry(repository: string): boolean {
   return /^(https?:\/\/)?([a-z0-9-]+-)?registry\.edgegap\.(com|dev)\/?$/i.test(repository.trim());
-}
-
-function registryCredentialsUnavailable(imageName: string | undefined, tag: string | undefined, credential: 'api_token' | 'oauth'): string {
-  const image = imageName ?? '<image-name>';
-  const buildTag = tag ?? '<unique-build-tag>';
-  const ref = `registry.edgegap.com/<project>/${image}:${buildTag}`;
-  return (
-    (credential === 'oauth'
-      ? 'Edgegap sign-in does not hand out container registry credentials: they would outlive ' +
-        'the access this connection was given. This is expected, not a problem with the registry. '
-      : 'Edgegap does not give container registry credentials to a regular API token: the ' +
-        'endpoint only accepts the quick-start token the Unity/Unreal plugins use (it answered ' +
-        '403). This is the token type, not a problem with the registry. ') +
-    'Do not retry. Ask the developer for the registry login instead:\n\n' +
-    `1. In the dashboard (${DASHBOARD_URL}), open the Container Registry page and copy the ` +
-    'Project, Username and Token.\n' +
-    '2. Log in with the token read from an environment variable, never as an argument:\n' +
-    `   printf '%s' "$EDGEGAP_REGISTRY_TOKEN" | docker login registry.edgegap.com -u '<username>' --password-stdin\n` +
-    `3. docker build --platform linux/amd64 -t ${ref} .\n` +
-    `4. docker push ${ref}\n` +
-    `5. Confirm with edgegap_list_registry_tags (image_name "${image}", without the project).\n` +
-    '6. Call edgegap_create_app_version with docker_repository "registry.edgegap.com", ' +
-    `docker_image "<project>/${image}", docker_tag "${buildTag}". Leave registry_username and ` +
-    'registry_token out: the version gets the organization\'s own registry login.\n\n' +
-    'Or push to any other registry Edgegap can pull from (Docker Hub, GHCR, ECR, GCR, GitLab) ' +
-    'and pass its registry_username/registry_token to edgegap_create_app_version.'
-  );
 }
 
 /**

@@ -245,19 +245,30 @@ It is scoped to the org's registry project, and the returned command reads it
 from an environment variable over `--password-stdin` so it stays off command
 lines and out of shell history. The tool is hidden in read-only mode.
 
-**The registry credentials endpoint is not in the public spec, and only
-accepts quick-start tokens.** It is `GET /v1/wizard/registry-credentials`, the
-Unity plugin's quick-start call. A regular API token gets 403 "This token is not
-a quick start token" (verified 2026-10-08), so for almost every developer the
-tool cannot fetch credentials. On 403 it returns the manual path instead, as a
-normal result with `status: "manual_steps_required"` rather than an error (it is
-the expected answer for that token type, not a failure to retry)
-(dashboard Container Registry page, or another registry), and it never calls
-`POST /v1/wizard/init-quick-start`, which answers a regular token with a second,
-more confusing 403. Provisioning runs only on a 404, for a quick-start token
-whose project does not exist yet. Making this work for regular tokens needs a
-backend change, and is a product decision: it would let an org-wide token hand
-out push credentials.
+**Push credentials are short-lived, labelled, and deleted after the push.**
+`edgegap_get_registry_credentials` calls `POST /v3/container-registry/short-lived-credentials`,
+which issues a new set on every call, for any API token or sign-in with
+`registry:write`. The registry refuses them 24 hours later; the tool's
+`next_step` has the agent delete them with `edgegap_delete_registry_credentials`
+as soon as `edgegap_list_registry_tags` confirms the push, so a set lives for
+the length of one push rather than a day. Each set carries a label, so
+`edgegap_list_registry_credentials` can tell an agent's sets from a teammate's
+or a CI job's: the agent may name its session or machine, and the default is the
+MCP client name and the time. The label is checked locally against the API's
+rule (1 to 64 printable code points), so a bad one fails before anything is
+sent. The organization holds at most 100 active sets; at that limit the tool
+says to list and delete unneeded ones, and to ask before deleting sets labelled
+for someone else. The version created from the pushed image does not use these
+credentials: on registry.edgegap.com it pulls with the organization's own login
+(`registry_profile "Edgegap"`), so deleting them breaks no deployment.
+
+**The registry routes are not in the published spec yet.** `test/spec.mjs`
+lists the five `/v3/container-registry` routes as unpublished and skips their
+bodies in the dynamic pass. Their errors carry the code in `code` rather than
+`error`; the client reads either. Issuing is limited to 10 calls a minute and
+creating the registry to 5, per organization: on 429 the tools give the API's
+`Retry-After` and say to call once, not in a loop. Writes are never retried by
+the client.
 
 **Registry tag listing takes the image name only.** The API reads the project
 from the token, so `/v1/container-registry/images/<project>/<image>/tags` is a

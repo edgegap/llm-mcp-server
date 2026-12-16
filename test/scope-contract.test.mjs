@@ -11,7 +11,7 @@
 //   directly or through the helper functions it calls.
 //
 // spec/scope-catalogue.json is generated from the API's catalogue export:
-//   npm run sync-scope-catalogue -- <path to the catalogue export>
+//   npm run sync-scope-catalogue -- <path to the catalogue export> --service <name>...
 // Refresh it whenever the API's scopes or route permissions change.
 //
 // Run with: node --test test/scope-contract.test.mjs (after npm run build)
@@ -34,13 +34,6 @@ import {
 const catalogue = JSON.parse(readFileSync(new URL('../spec/scope-catalogue.json', import.meta.url), 'utf8'));
 const SNAPSHOT_TOOLS = JSON.parse(readFileSync(new URL('./tools.snapshot.json', import.meta.url), 'utf8')).normal.tools.map((t) => t.name);
 const TOOLS_SRC = readFileSync(new URL('../src/tools.ts', import.meta.url), 'utf8');
-
-// No-account tools that call the API only outside OAuth mode. Each needs the
-// reason, and its routes must have no permission in the catalogue: an OAuth
-// token could not call them anyway.
-const TOKEN_MODE_ONLY = {
-  edgegap_get_registry_credentials: 'in OAuth mode it answers the dashboard steps without calling the API',
-};
 
 // ------------------------------------------------------------ catalogue ----
 
@@ -331,15 +324,7 @@ test('no-account tools call no route that needs a sign-in', () => {
   const problems = [];
   for (const tool of SNAPSHOT_TOOLS) {
     if (toolScopes(tool)?.length !== 0) continue;
-    const routes = toolRoutes(tool);
-    if (Object.hasOwn(TOKEN_MODE_ONLY, tool)) {
-      assert.ok(routes.length > 0, `${tool} calls no API route now: drop it from TOKEN_MODE_ONLY`);
-      for (const route of routes.filter((r) => routePermission.has(r))) {
-        problems.push(`${tool} calls ${describe(route)}, which OAuth tokens can now call: give the tool its scope`);
-      }
-    } else {
-      for (const route of routes) problems.push(`${tool} needs no sign-in but calls ${describe(route)}`);
-    }
+    for (const route of toolRoutes(tool)) problems.push(`${tool} needs no sign-in but calls ${describe(route)}`);
   }
   assert.deepEqual(problems, []);
 });
