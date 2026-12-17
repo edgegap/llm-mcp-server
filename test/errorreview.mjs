@@ -79,8 +79,10 @@ let res, r;
 console.log('\nregistry login failures name the fix');
 res = await call('edgegap_update_app_version', { application: 'my-game', version: 'v1', verify_image: true });
 check('update_app_version 400 login: error with verify_image false and the dashboard', res.isError && /verify_image false/.test(text(res)) && /registry_username and registry_token/.test(text(res)) && /nothing was changed/.test(text(res)), text(res));
+check('update_app_version 400 login: registry.edgegap.com images get a new version through the API first', /1\. Image on registry\.edgegap\.com: create a new version of it with edgegap_create_app_version/.test(text(res)), text(res));
 res = await call('edgegap_wait_for_deployment', { request_id: 'pullfail0001', timeout_seconds: 5 });
 check('wait on an image pull failure: error naming the registry login, no log lookup', res.isError && /registry login/.test(text(res)) && !seen.some((s) => s.includes('pullfail0001/container-logs')), text(res));
+check('wait on an image pull failure: registry.edgegap.com fix is a new version through the API', /registry\.edgegap\.com, create a new version of it with edgegap_create_app_version/.test(text(res)), text(res));
 
 console.log('\nmetrics on an ended or brand-new deployment are results');
 res = await call('edgegap_get_deployment_metrics', { request_id: 'ended000001' });

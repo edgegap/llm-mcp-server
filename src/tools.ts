@@ -2004,9 +2004,12 @@ export function registerTools(
                   `${err.message}\n\nEdgegap could not log in to the registry to verify the image, so nothing was changed. ` +
                     'It pulls with the registry login saved on the version (registry.edgegap.com included), not your API ' +
                     'token, and that login is missing or wrong.\n\nOptions:\n' +
-                    '1. Update again with verify_image false. Deployments still fail to pull until the developer sets ' +
-                    `the registry username and token on the version in the dashboard (${DASHBOARD_URL}).\n` +
-                    '2. If the developer chooses to give them to you, pass registry_username and registry_token in the ' +
+                    '1. Image on registry.edgegap.com: create a new version of it with edgegap_create_app_version and no ' +
+                    'registry login. It pulls with your organization\'s own registry login; an update cannot switch an ' +
+                    'existing version to that login.\n' +
+                    '2. Other registries: update again with verify_image false. Deployments still fail to pull until the ' +
+                    `developer sets the registry username and token on the version in the dashboard (${DASHBOARD_URL}).\n` +
+                    '3. If the developer chooses to give them to you, pass registry_username and registry_token in the ' +
                     'same update. They are registry-scoped, not the org API token. Do not write them into files.'
                 ),
                 { code: 'UPSTREAM_REJECTED', stage: 'upstream' }
@@ -2479,7 +2482,9 @@ export function registerTools(
                     'Check with edgegap_get_app_version that docker_repository, docker_image and docker_tag name ' +
                     'an image that exists (edgegap_list_registry_tags for registry.edgegap.com), and that the version ' +
                     `has a working registry login: a version saved with the "${ENCRYPTED_PLACEHOLDER}" placeholder, ` +
-                    'or without a login for a private registry, cannot pull. The developer can set the registry ' +
+                    'or without a login for a private registry, cannot pull. For an image on registry.edgegap.com, ' +
+                    'create a new version of it with edgegap_create_app_version and no registry login: it pulls with ' +
+                    'your organization\'s own registry login. For another registry, the developer can set the registry ' +
                     `username and token on the version in the dashboard (${DASHBOARD_URL}). Do not redeploy the ` +
                     'same version unchanged: it will fail the same way.',
                   'IMAGE_PULL_FAILED'
