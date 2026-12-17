@@ -2,6 +2,11 @@
 
 Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `mcp.edgegap.com`. Dates are npm publish dates. Versions merged but never published (0.5.8, 0.6.0, 0.8.0) shipped as part of the next release. Older entries are summarised from the commit history.
 
+## 0.26.1
+
+- API v3 audit: registry, matchmaker and server browser tools already call `/v3/container-registry` (short-lived credentials, `secret`), `/v3/managed-services/matchmaking/...` and `/v3/managed-services/server-browser/...` (instances, start, stop, restart, access, regenerate-tokens, templates, locations), and take `service_version` from the templates (matchmaker 3.3.3, server browser 1.3.1 today). Registry tags stay on `/v1/container-registry/images/...`, which has no v3 route.
+- `edgegap_update_app_version` (registry login refused) and `edgegap_wait_for_deployment` (image pull failed) no longer send registry.edgegap.com images to the dashboard for a registry login: they say to create a new version with `edgegap_create_app_version`, which pulls with the organization's own registry login. An update cannot switch an existing version to that login. Other registries keep the dashboard step. Covered by `test/errorreview.mjs`.
+
 ## 0.26.0
 
 - `edgegap_get_registry_credentials` issues short-lived push credentials for every API token and for Edgegap sign-in, through the API's container registry routes. It used to work only with the Unity/Unreal plugins' quick-start token and answered everyone else with steps to copy the login from the dashboard. Each call issues a new set that the registry refuses 24 hours later; the result adds `credentials_id`, `expires_at` and `label`, and its `next_step` has the agent delete the set once `edgegap_list_registry_tags` confirms the push. New optional `label` names the set (the agent's session or machine; default: the MCP client name and the time), checked locally (1 to 64 printable characters) before anything is sent. New `dry_run`. No registry, the limit of 100 active sets, a refused label and the rate limit each get their own explanation.
