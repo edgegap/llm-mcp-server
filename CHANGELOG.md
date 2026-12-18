@@ -4,7 +4,7 @@ Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `
 
 ## 0.26.1
 
-- Skills pack 0.58.0 (pinned to the head of edgegap/llm-agent-skills#97): new `edgegap-cloudflare-workers`, for games whose lobby, queue or accounts live on Cloudflare Workers and Durable Objects. The Worker keeps the lobby and starts one Edgegap server per match, for any engine.
+- Skills pack 0.58.0 (#97 merged on main, pinned to the head of follow-up edgegap/llm-agent-skills#98): new `edgegap-cloudflare-workers`, for games whose lobby, queue or accounts live on Cloudflare Workers and Durable Objects. The Worker keeps the lobby and starts one Edgegap server per match, for any engine.
 - Server instructions route "Cloudflare Workers lobby" to `edgegap-cloudflare-workers`.
 - `npm run sync-skills` accepts `.jsonc` files (the skill ships `wrangler.jsonc`).
 - Server instructions trimmed to stay under 4096 characters with the new route: shorter WebAssembly route label, and a few words cut from the skills line, the dedicated-server paragraph and the CI line. No rule changed.
