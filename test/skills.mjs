@@ -152,6 +152,9 @@ check('instructions link the core, Unity, NGO, FishNet, PurrNet, Fusion, Unreal,
 // should load edgegap-manus (path A: self-hosted server on Edgegap) when they see that.
 check('instructions route chat canvas games to edgegap-chat-canvas', /Claude\/ChatGPT\/Gemini chat game: edgegap-chat-canvas\b/.test(instructions));
 check('instructions route Grok games to edgegap-grok', /Grok game: edgegap-grok\b/.test(instructions));
+check('instructions route Cloudflare Workers lobbies to edgegap-cloudflare-workers', /Cloudflare Workers lobby: edgegap-cloudflare-workers\b/.test(instructions));
+r = await c.callTool({ name: 'edgegap_get_skill', arguments: { skill: 'edgegap-cloudflare-workers', file: 'assets/worker/wrangler.jsonc' } });
+check('edgegap-cloudflare-workers serves its wrangler.jsonc', !r.isError && body(r).includes('new_sqlite_classes'));
 const split = await c.readResource({ uri: 'edgegap-skill://edgegap-chat-canvas/assets/split-artifact.mjs' }).catch(() => undefined);
 check('edgegap-chat-canvas ships the split script', /RULES:BEGIN/.test(split?.contents?.[0]?.text ?? ''));
 check('instructions route the Manus Cloud Computer request to edgegap-manus', /Cloud Computer: edgegap-manus\b/.test(instructions));
