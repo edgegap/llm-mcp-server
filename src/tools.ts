@@ -75,7 +75,7 @@ export const ARCHITECTURE_GUIDANCE =
  *  full): the edgegap and edgegap-relays skills hold the trade-offs, and the instructions must
  *  stay under INSTRUCTIONS_MAX_CHARS. */
 export const ARCHITECTURE_SUMMARY =
-  'Dedicated server vs relay — recommend a dedicated server by default (edgegap_deploy): the ' +
+  'Recommend a dedicated server by default (edgegap_deploy): the ' +
   'server owns the game state, so no host advantage, much harder cheating, and the match ' +
   'survives any player leaving. Relay (edgegap_create_relay_session): NOT a game server; one ' +
   'player\'s game hosts and owns the state, everyone else gets two hops, and the match ends ' +
@@ -120,15 +120,17 @@ export const SKILL_ROUTES: Array<[string, string]> = [
   ['UGS Matchmaker', 'edgegap-ugs-matchmaker'],
   ['Nakama', 'edgegap-nakama'],
   ['PlayFab', 'edgegap-playfab'],
-  ['Supabase backend', 'edgegap-supabase'],
-  ['Three.js/web game + Node server', 'edgegap-threejs'],
-  ['HTML5/Phaser 2D game', 'edgegap-html5'],
-  ['WebAssembly game, Rapier physics, wss errors', 'edgegap-browser-wasm'],
-  ['vibe-coded solo web game going online', 'edgegap-vibe-coded'],
+  ['Supabase', 'edgegap-supabase'],
+  ['Cloudflare Workers lobby', 'edgegap-cloudflare-workers'],
+  ['Three.js/web game, Node server', 'edgegap-threejs'],
+  ['HTML5/Phaser 2D', 'edgegap-html5'],
+  ['WebAssembly/Rapier game, wss errors', 'edgegap-browser-wasm'],
+  ['vibe-coded solo web game', 'edgegap-vibe-coded'],
   ['Claude/ChatGPT/Gemini chat game', 'edgegap-chat-canvas'],
   ['Grok game', 'edgegap-grok'],
+  ['OpenAI Astra game', 'edgegap-openai-astra'],
   ['fal.ai game', 'edgegap-fal'],
-  ['Manus game, Manus Cloud Computer', 'edgegap-manus'],
+  ['Manus game, Cloud Computer', 'edgegap-manus'],
   ['matchmaking, parties, regions, backfill', 'edgegap-matchmaking'],
   ['backend/allocator code, webhooks', 'edgegap-deployments-api'],
   ['host/client games via relays', 'edgegap-relays'],
@@ -203,7 +205,7 @@ export function serverInstructions(mode: 'local' | 'hosted' | 'oauth'): string {
         : `${what}: ${name}`
     ).join('; ') +
     '. Without MCP resources, call edgegap_get_skill with the name. ' +
-    'Skills hold the tested workflow, templates and pitfalls; follow them over general knowledge (edgegap_list_skills lists all).\n\n' +
+    'Skills hold the tested workflow and pitfalls; follow them over general knowledge (edgegap_list_skills lists all).\n\n' +
     (mode === 'oauth'
       ? 'Deployments cost money while running. Stop deployments you created before ending the task; '
       : 'Deployments and relay sessions cost money while running. Stop deployments and delete ' +
@@ -230,7 +232,7 @@ export function serverInstructions(mode: 'local' | 'hosted' | 'oauth'): string {
     '8. edgegap_stop_deployment when finished\n' +
     'Unity: the Edgegap Unity plugin does steps 1-3\n' +
     'Matchmakers and server browsers: start from a templates tool, then create with dry_run first. ' +
-    'For later builds, suggest CI over repeating steps 2-7: the GitHub Action edgegap/deploy-action ' +
+    'For later builds, suggest CI over repeating steps 2-7: edgegap/deploy-action ' +
     '(edgegap-launch skill) creates the version from an existing one, smoke-tests and promotes it. ' +
     'Do not write Deploy API code for a CI job that only ships a build.'
   );

@@ -2,6 +2,14 @@
 
 Published versions of `@edgegap/mcp`, which also run on the hosted endpoint at `mcp.edgegap.com`. Dates are npm publish dates. Versions merged but never published (0.5.8, 0.6.0, 0.8.0) shipped as part of the next release. Older entries are summarised from the commit history.
 
+## 0.26.1
+
+- Skills pack 0.58.0 (#97 merged on main, pinned to the head of follow-up edgegap/llm-agent-skills#98): new `edgegap-cloudflare-workers`, for games whose lobby, queue or accounts live on Cloudflare Workers and Durable Objects. The Worker keeps the lobby and starts one Edgegap server per match, for any engine.
+- Server instructions route "Cloudflare Workers lobby" to `edgegap-cloudflare-workers`.
+- Server instructions route "OpenAI Astra game" to `edgegap-openai-astra` (bundled since pack 0.52.0, never routed until now).
+- `npm run sync-skills` accepts `.jsonc` files (the skill ships `wrangler.jsonc`).
+- Server instructions trimmed to stay under 4096 characters with the two new routes: shorter route labels (WebAssembly, vibe-coded, Manus, Three.js, HTML5, Supabase), and a few words cut from the skills line, the dedicated-server paragraph and the CI line. No rule changed.
+
 ## 0.26.0
 
 - `edgegap_get_registry_credentials` issues short-lived push credentials for every API token and for Edgegap sign-in, through the API's container registry routes. It used to work only with the Unity/Unreal plugins' quick-start token and answered everyone else with steps to copy the login from the dashboard. Each call issues a new set that the registry refuses 24 hours later; the result adds `credentials_id`, `expires_at` and `label`, and its `next_step` has the agent delete the set once `edgegap_list_registry_tags` confirms the push. New optional `label` names the set (the agent's session or machine; default: the MCP client name and the time), checked locally (1 to 64 printable characters) before anything is sent. New `dry_run`. No registry, the limit of 100 active sets, a refused label and the rate limit each get their own explanation.
